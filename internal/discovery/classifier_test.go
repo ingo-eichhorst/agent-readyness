@@ -44,7 +44,9 @@ func TestClassifyPythonFile(t *testing.T) {
 		{"test suffix app_test.py", "app_test.py", types.ClassTest},
 		{"test prefix test_utils.py", "test_utils.py", types.ClassTest},
 		{"conftest is source", "conftest.py", types.ClassSource},
-		{"underscore prefix", "_private.py", types.ClassExcluded},
+		{"private module is source", "_client.py", types.ClassSource},
+		{"package init is source", "__init__.py", types.ClassSource},
+		{"package main is source", "__main__.py", types.ClassSource},
 		{"dot prefix", ".hidden.py", types.ClassExcluded},
 	}
 
@@ -70,7 +72,9 @@ func TestClassifyTypeScriptFile(t *testing.T) {
 		{"spec file index.spec.ts", "index.spec.ts", types.ClassTest},
 		{"test tsx file App.test.tsx", "App.test.tsx", types.ClassTest},
 		{"spec tsx file App.spec.tsx", "App.spec.tsx", types.ClassTest},
-		{"underscore prefix", "_internal.ts", types.ClassExcluded},
+		{"underscore prefix is source", "_internal.ts", types.ClassSource},
+		{"Next.js app shell is source", "_app.tsx", types.ClassSource},
+		{"underscore prefix test is test", "_internal.test.ts", types.ClassTest},
 		{"dot prefix", ".config.ts", types.ClassExcluded},
 	}
 

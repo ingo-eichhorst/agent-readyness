@@ -32,6 +32,7 @@ const (
 type pipeline struct {
 	verbose      bool
 	writer       io.Writer
+	statusWriter io.Writer // warnings and notices; kept off writer when that carries JSON
 	parser       parseProvider
 	analyzers    []analyzerIface
 	c7Analyzer   *analyzer.C7Analyzer // separate for debug features
@@ -88,9 +89,15 @@ func New(w io.Writer, verbose bool, cfg *scoring.ScoringConfig, threshold float6
 		c7Analyzer.SetEvaluator(evaluator) // Auto-enable C7 when CLI available
 	}
 
+	statusWriter := w
+	if jsonOutput {
+		statusWriter = os.Stderr
+	}
+
 	return &pipeline{
-		verbose:     verbose,
-		writer:      w,
+		verbose:      verbose,
+		writer:       w,
+		statusWriter: statusWriter,
 		threshold:   threshold,
 		jsonOutput:  jsonOutput,
 		onProgress:  onProgress,
@@ -126,6 +133,12 @@ func (p *pipeline) DisableLLM() {
 	if p.c7Analyzer != nil {
 		p.c7Analyzer.SetEvaluator(nil)
 	}
+}
+
+// SetStatusWriter sets where warnings and notices go. By default they share the
+// report's writer, except with JSON output, where they go to stderr.
+func (p *pipeline) SetStatusWriter(w io.Writer) {
+	p.statusWriter = w
 }
 
 // GetCLIStatus returns the cached CLI availability status.
@@ -227,7 +240,7 @@ func (p *pipeline) discoverAndParse(dir string) (*types.ScanResult, []*types.Ana
 		p.onProgress("parse", "Parsing Go packages...")
 		pkgs, err = p.parser.Parse(dir)
 		if err != nil {
-			fmt.Fprintf(p.writer, "Warning: Go parsing error: %v\n", err)
+			fmt.Fprintf(p.statusWriter, "Warning: Go parsing error: %v\n", err)
 		}
 	}
 
@@ -267,7 +280,7 @@ func (p *pipeline) runAnalyzers(targets []*types.AnalysisTarget) {
 		g.Go(func() error {
 			ar, err := a.Analyze(targets)
 			if err != nil {
-				fmt.Fprintf(p.writer, "Warning: %s analyzer error: %v\n", a.Name(), err)
+				fmt.Fprintf(p.statusWriter, "Warning: %s analyzer error: %v\n", a.Name(), err)
 				return nil
 			}
 			mu.Lock()
@@ -288,7 +301,7 @@ func (p *pipeline) scoreAndRecommend(dir string) []recommend.Recommendation {
 	p.onProgress("score", "Computing scores...")
 	scored, err := p.scorer.Score(p.results)
 	if err != nil {
-		fmt.Fprintf(p.writer, "Warning: scoring error: %v\n", err)
+		fmt.Fprintf(p.statusWriter, "Warning: scoring error: %v\n", err)
 	} else {
 		scored.ProjectName = filepath.Base(dir)
 		p.scored = scored
@@ -343,7 +356,7 @@ func (p *pipeline) generateHTMLReport(recs []recommend.Recommendation) error {
 		baseline, err = loadBaseline(p.baselinePath)
 		if err != nil {
 			// Warn but continue without baseline
-			fmt.Fprintf(p.writer, "Warning: could not load baseline: %v\n", err)
+			fmt.Fprintf(p.statusWriter, "Warning: could not load baseline: %v\n", err)
 		}
 	}
 
@@ -376,7 +389,7 @@ func (p *pipeline) generateHTMLReport(recs []recommend.Recommendation) error {
 	if err := f.Sync(); err == nil {
 		if fi, err := f.Stat(); err == nil {
 			sizeKB := fi.Size() / bytesPerKB
-			fmt.Fprintf(p.writer, "HTML report: %s (%d KB)\n", p.htmlOutput, sizeKB)
+			fmt.Fprintf(p.statusWriter, "HTML report: %s (%d KB)\n", p.htmlOutput, sizeKB)
 		}
 	}
 

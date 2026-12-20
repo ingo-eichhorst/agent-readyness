@@ -493,6 +493,12 @@ func buildNonGoTargets(rootDir string, scanResult *types.ScanResult) []*types.An
 		})
 	}
 
+	// langFiles is a map, so its order changes from run to run. Analyzers merge
+	// languages in the order given here, and some keep the first value they see.
+	sort.Slice(targets, func(i, j int) bool {
+		return targets[i].Language < targets[j].Language
+	})
+
 	return targets
 }
 

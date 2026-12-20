@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -550,6 +551,28 @@ func TestBuildNonGoTargets_ExcludesExcludedAndGenerated(t *testing.T) {
 	targets := buildNonGoTargets(dir, scanResult)
 	if len(targets) != 0 {
 		t.Errorf("expected 0 targets for excluded/generated files, got %d", len(targets))
+	}
+}
+
+// Analyzers merge languages in the order they receive them, so that order has
+// to be the same on every run or the score is not.
+func TestBuildNonGoTargets_StableOrder(t *testing.T) {
+	scanResult := &types.ScanResult{Files: []types.DiscoveredFile{
+		{RelPath: "a.ts", Language: types.LangTypeScript, Class: types.ClassSource},
+		{RelPath: "a.py", Language: types.LangPython, Class: types.ClassSource},
+	}}
+
+	// Go starts a map range at a random place, so one run proves nothing.
+	const runs = 50
+	for i := 0; i < runs; i++ {
+		var got []types.Language
+		for _, target := range buildNonGoTargets(t.TempDir(), scanResult) {
+			got = append(got, target.Language)
+		}
+		want := []types.Language{types.LangPython, types.LangTypeScript}
+		if !slices.Equal(got, want) {
+			t.Fatalf("run %d: languages = %v, want %v", i, got, want)
+		}
 	}
 }
 

@@ -50,25 +50,22 @@ golangci-lint run ./...
 ### Running the Tool
 ```bash
 # Scan current directory
-go run . scan .
+go run ./cmd/ars scan .
 
 # Scan with JSON output (pipe normal output)
-go run . scan . --json 2>/dev/null
+go run ./cmd/ars scan . --json 2>/dev/null
 
 # Generate HTML report
-go run . scan . --output-html /tmp/test-report.html
+go run ./cmd/ars scan . --output-html /tmp/test-report.html
 
-# Enable C7 debug mode
-go run . scan . --debug-c7
+# Debug output, C7 included
+go run ./cmd/ars scan . --debug
 
-# Save C7 responses for replay
-go run . scan . --debug-c7 --debug-dir ./debug-out
+# Save C7 responses for replay (implies --debug)
+go run ./cmd/ars scan . --debug-dir ./debug-out
 
-# Disable LLM features (auto-enabled when Claude CLI is detected)
-go run . --no-llm
-
-# Enable C7 agent evaluation (requires claude CLI)
-go run . scan . --enable-c7
+# Disable LLM features, C7 included (auto-enabled when Claude CLI is detected)
+go run ./cmd/ars scan . --no-llm
 ```
 
 ### Git Workflow
@@ -402,7 +399,7 @@ type EvidenceItem struct {
 
 1. **Reproduce** — Create minimal test case:
    ```bash
-   go run . scan . --output-html /tmp/bug-test.html
+   go run ./cmd/ars scan . --output-html /tmp/bug-test.html
    # Open in browser, identify issue
    ```
 
@@ -420,7 +417,7 @@ type EvidenceItem struct {
 5. **Verify** — Run tests and regenerate HTML:
    ```bash
    go test ./internal/output/... -v
-   go run . scan . --output-html /tmp/fixed.html
+   go run ./cmd/ars scan . --output-html /tmp/fixed.html
    ```
 
 ---
@@ -479,11 +476,11 @@ Key files to know:
 
 ### HTML Report Testing
 - Full repo scans are slow (>30s)
-- For quick HTML testing: `go run . scan internal/analyzer --output-html /tmp/test.html`
+- For quick HTML testing: `go run ./cmd/ars scan internal/analyzer --output-html /tmp/test.html`
 - Test with small, focused directory
 
 ### C7 Debug Mode
-- `--debug-c7` writes to stderr (stdout unchanged)
+- `--debug` writes to stderr (stdout unchanged)
 - `--debug-dir ./debug-out` saves responses to JSON
 - Replay avoids Claude CLI on subsequent runs (fast iteration)
 - Response fixtures in `testdata/c7_responses/` are READ-ONLY

@@ -1,6 +1,7 @@
 package c3
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -291,4 +292,60 @@ func TestC3_GoRegressionWithNewConstructor(t *testing.T) {
 	// coupling testdata should have some depth and dead exports
 	t.Logf("Go C3 regression: MaxDepth=%d AvgDepth=%.1f DeadExports=%d",
 		metrics.MaxDirectoryDepth, metrics.AvgDirectoryDepth, len(metrics.DeadExports))
+}
+
+func TestPyCollectImportedNames(t *testing.T) {
+	tests := []struct {
+		name string
+		code string
+		want []string
+	}{
+		{"plain name", "from app.core import load\n", []string{"load"}},
+		{"several names", "from app.core import load, save\n", []string{"load", "save"}},
+		{"parenthesised names", "from app.core import (\n    load,\n    save,\n)\n", []string{"load", "save"}},
+		{"relative module", "from .core import load\n", []string{"load"}},
+		{"bare relative", "from . import core\n", []string{"core"}},
+		{"aliased name", "from app.core import load as read\n", []string{"load"}},
+		{"plain next to aliased", "from app.core import load, save as write\n", []string{"load", "save"}},
+		{"module path is not a name", "from load import other\n", []string{"other"}},
+		{"wildcard names nothing", "from app.core import *\n", []string{}},
+	}
+
+	tsParser, err := parser.NewTreeSitterParser()
+	if err != nil {
+		t.Fatalf("failed to create Tree-sitter parser: %v", err)
+	}
+	defer tsParser.Close()
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "main.py")
+			if err := os.WriteFile(path, []byte(tt.code), 0644); err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := tsParser.ParseTargetFiles(&types.AnalysisTarget{
+				Language: types.LangPython,
+				RootDir:  dir,
+				Files: []types.SourceFile{{
+					Path: path, RelPath: "main.py", Language: types.LangPython,
+					Class: types.ClassSource, Content: []byte(tt.code),
+				}},
+			})
+			if err != nil {
+				t.Fatalf("ParseTargetFiles error: %v", err)
+			}
+			defer parser.CloseAll(parsed)
+
+			got := pyCollectImportedNames(parsed)
+			if len(got) != len(tt.want) {
+				t.Errorf("imported names = %v, want %v", got, tt.want)
+			}
+			for _, name := range tt.want {
+				if !got[name] {
+					t.Errorf("imported names = %v, missing %q", got, name)
+				}
+			}
+		})
+	}
 }

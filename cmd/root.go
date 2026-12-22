@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -24,14 +26,24 @@ func init() {
 	rootCmd.SilenceErrors = true
 }
 
-// Execute runs the root command and exits with code 1 on error.
-// ExitError is handled specially: its Code is used as the exit code.
+// Execute runs the root command and exits with a non-zero code on error.
 func Execute() {
-	if err := rootCmd.Execute(); err != nil {
-		var exitErr *types.ExitError
-		if errors.As(err, &exitErr) {
-			os.Exit(exitErr.Code)
-		}
-		os.Exit(1)
+	if code := reportError(os.Stderr, rootCmd.Execute()); code != 0 {
+		os.Exit(code)
 	}
+}
+
+// reportError prints err to w and returns the process exit code for it.
+// rootCmd silences cobra's own printing, so this is the only place an error
+// reaches the user. ExitError carries its own code; everything else is 1.
+func reportError(w io.Writer, err error) int {
+	if err == nil {
+		return 0
+	}
+	fmt.Fprintf(w, "Error: %v\n", err)
+	var exitErr *types.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.Code
+	}
+	return 1
 }

@@ -121,5 +121,5 @@ classDiagram
     Analyzer ..> AnalysisResult : produces
 
     note for C1CodeQualityAnalyzer "Uses go/packages for Go,\nTree-sitter for Python/TS"
-    note for C7AgentAnalyzer "Optional: enabled with\n--enable-c7 flag"
+    note for C7AgentAnalyzer "Auto-enabled when Claude CLI\nis detected, off with --no-llm"
     note for C4DocumentationAnalyzer "LLM features auto-enabled\nwhen Claude CLI detected"

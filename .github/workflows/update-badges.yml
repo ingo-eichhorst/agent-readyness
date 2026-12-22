@@ -36,7 +36,10 @@ jobs:
 
       - name: Run ARS scan with badge output
         run: |
-          go run . scan . --badge --output-html report.html --no-llm > ars-output.txt 2>&1 || true
+          go run ./cmd/ars scan . --badge --output-html report.html --no-llm > ars-output.txt 2>&1 || {
+            cat ars-output.txt
+            exit 1
+          }
           cat ars-output.txt
 
       - name: Extract badge markdown

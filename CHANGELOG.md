@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go files written by a program no longer count in the Go metrics. Scores can move in both directions
   - The main package that `go test` generates in the build cache for each tested package is dropped when packages are loaded, and so are the helper files that cgo writes there
   - Files of the scanned repository with the standard header (`// Code generated ... DO NOT EDIT.` before the package clause) are dropped too. File discovery and all Go analyzers now share this one rule; C2 naming no longer goes by file names or by any comment that contains "DO NOT EDIT"
+- Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - A category with only perfect metrics scores 10, not 10.000000000000002
 
 ## [0.0.8] - 2026-03-12

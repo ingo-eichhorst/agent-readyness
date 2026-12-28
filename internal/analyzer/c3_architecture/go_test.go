@@ -160,6 +160,32 @@ func TestC3DeadCode(t *testing.T) {
 	}
 }
 
+// TestC3DeadCode_GeneratedFiles verifies that exports of generated files are not
+// reported, and that a use by a generated file still keeps a handwritten export alive.
+func TestC3DeadCode_GeneratedFiles(t *testing.T) {
+	a := &C3Analyzer{}
+	a.SetGoPackages(loadTestPackages(t, "generated"))
+	result, err := a.Analyze(nil)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+
+	deadNames := make(map[string]bool)
+	for _, dead := range c3Metrics(t, result).DeadExports {
+		deadNames[dead.Name] = true
+	}
+
+	if deadNames["UnusedGenerated"] {
+		t.Error("UnusedGenerated is declared in a generated file and must not be reported")
+	}
+	if deadNames["Invoice"] {
+		t.Error("Invoice is used by a generated package and must not be reported")
+	}
+	if !deadNames["Unused"] {
+		t.Error("Unused is handwritten and used by nobody, it must be reported")
+	}
+}
+
 // TestC3AnalyzerInterface verifies that C3Analyzer implements the Name/Analyze contract.
 func TestC3AnalyzerInterface(t *testing.T) {
 	a := &C3Analyzer{}

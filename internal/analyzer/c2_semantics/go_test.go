@@ -238,3 +238,26 @@ func TestShouldSkipName(t *testing.T) {
 		})
 	}
 }
+
+// TestC2GoAnalyzer_CountsFilesThatMentionTheHeader verifies that naming follows the
+// same rule as every other metric: a handwritten file which only talks about the
+// "DO NOT EDIT" header is checked, a generated file is not.
+func TestC2GoAnalyzer_CountsFilesThatMentionTheHeader(t *testing.T) {
+	p := &parser.GoPackagesParser{}
+	pkgs, err := p.Parse("../../../testdata/generated")
+	if err != nil {
+		t.Fatalf("failed to parse fixture: %v", err)
+	}
+
+	metrics, err := (&c2GoAnalyzer{pkgs: pkgs}).Analyze(&types.AnalysisTarget{Language: types.LangGo})
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	if metrics.NamingConsistency >= 100 {
+		t.Errorf("NamingConsistency = %v, want < 100: Bad_Name in notice.go was not checked", metrics.NamingConsistency)
+	}
+	// Label is the only handwritten function of the fixture.
+	if metrics.TotalFunctions != 1 {
+		t.Errorf("TotalFunctions = %d, want 1", metrics.TotalFunctions)
+	}
+}

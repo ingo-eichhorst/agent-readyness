@@ -440,7 +440,7 @@ func TestWalkerContinuesOnBadGeneratedCheck(t *testing.T) {
 
 	tmpDir := t.TempDir()
 
-	// Create a .go file with no read permissions (IsGeneratedFile will fail)
+	// Create a .go file with no read permissions (gosource.IsGenerated will fail)
 	goFile := filepath.Join(tmpDir, "unreadable.go")
 	if err := os.WriteFile(goFile, []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)

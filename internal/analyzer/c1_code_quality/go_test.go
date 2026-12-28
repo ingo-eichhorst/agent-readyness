@@ -241,3 +241,16 @@ func TestC1_FileSizeIgnoresGeneratedFiles(t *testing.T) {
 		})
 	}
 }
+
+// TestC1_CouplingIgnoresGeneratedFiles verifies that only imports of handwritten files
+// count, and that the module path is found although the first package has no source file.
+func TestC1_CouplingIgnoresGeneratedFiles(t *testing.T) {
+	analyzer := &C1Analyzer{}
+	analyzer.SetGoPackages(loadTestPackages(t, "generated"))
+
+	_, _, _, _, _, coupling := analyzer.analyzeGoC1()
+	// hand.go imports model. The generated order_names.go also imports wiring.
+	if got := coupling.efferent["example.com/generated/mixed"]; got != 1 {
+		t.Errorf("efferent coupling of mixed = %d, want 1", got)
+	}
+}

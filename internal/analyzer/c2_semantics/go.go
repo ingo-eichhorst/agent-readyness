@@ -35,15 +35,6 @@ func (a *c2GoAnalyzer) Analyze(target *types.AnalysisTarget) (*types.C2LanguageM
 		srcPkgs = append(srcPkgs, pkg)
 	}
 
-	if len(srcPkgs) == 0 {
-		return &types.C2LanguageMetrics{
-			// Go requires compile-time type checking: type strictness is always 1.
-			// TypeAnnotationCoverage defaults to 100 (no interface{}/any usage detected).
-			TypeAnnotationCoverage: toPercentGo,
-			TypeStrictness:         1,
-		}, nil
-	}
-
 	metrics := &types.C2LanguageMetrics{
 		// Go always has compile-time type checking.
 		TypeStrictness: 1,

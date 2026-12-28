@@ -261,3 +261,18 @@ func TestC2GoAnalyzer_CountsFilesThatMentionTheHeader(t *testing.T) {
 		t.Errorf("TotalFunctions = %d, want 1", metrics.TotalFunctions)
 	}
 }
+
+// TestC2GoAnalyzer_OnlyTestPackages verifies that code without any source package, such
+// as generated code with handwritten tests, is not scored as if every check had failed.
+func TestC2GoAnalyzer_OnlyTestPackages(t *testing.T) {
+	pkgs := []*parser.ParsedPackage{{PkgPath: "example.com/client", ForTest: "example.com/client"}}
+
+	metrics, err := (&c2GoAnalyzer{pkgs: pkgs}).Analyze(&types.AnalysisTarget{Language: types.LangGo})
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	if metrics.NamingConsistency != 100 || metrics.NullSafety != 100 || metrics.TypeAnnotationCoverage != 100 {
+		t.Errorf("naming = %v, null safety = %v, type annotations = %v, want 100 each",
+			metrics.NamingConsistency, metrics.NullSafety, metrics.TypeAnnotationCoverage)
+	}
+}

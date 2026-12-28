@@ -86,7 +86,7 @@ func deduplicateAndConvertPackages(pkgs []*packages.Package) []*ParsedPackage {
 		recordGeneratedUses(parsed, seen)
 	}
 
-	return result
+	return dropEmptied(result, generated)
 }
 
 // isValidPackage checks if a package has valid data or logs errors.

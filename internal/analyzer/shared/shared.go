@@ -42,6 +42,17 @@ func BuildImportGraph(pkgs []*parser.ParsedPackage, modulePath string) *ImportGr
 	return g
 }
 
+// FirstGoFile returns the first file of the first package that has one, or "".
+// A directory with nothing but tests is a source package without files.
+func FirstGoFile(pkgs []*parser.ParsedPackage) string {
+	for _, pkg := range pkgs {
+		if len(pkg.GoFiles) > 0 {
+			return pkg.GoFiles[0]
+		}
+	}
+	return ""
+}
+
 // WalkTree walks a Tree-sitter tree depth-first, calling fn for each node.
 func WalkTree(node *tree_sitter.Node, fn func(*tree_sitter.Node)) {
 	if node == nil {

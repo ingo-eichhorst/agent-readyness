@@ -91,8 +91,27 @@ func TestParse_DropsGeneratedFiles(t *testing.T) {
 	}
 
 	notice := pkgs["example.com/generated/notice"]
-	if notice == nil || fileNames(notice) != "notice.go" {
-		t.Error("notice.go only mentions the header and must stay")
+	if notice == nil || fileNames(notice) != "notice.go" || len(notice.Syntax) != 1 {
+		t.Error("notice.go only mentions the header and must stay, whatever its //line directive says")
+	}
+}
+
+// TestParse_DropsPackagesWithOnlyGeneratedTests verifies that a directory whose only
+// files are generated tests disappears as a whole. For go/packages it is a source
+// package without files next to its test variant.
+func TestParse_DropsPackagesWithOnlyGeneratedTests(t *testing.T) {
+	_, pkgs := parseFixture(t, "generated")
+
+	for id := range pkgs {
+		if strings.Contains(id, "/conformance/") {
+			t.Errorf("package %q has only generated tests and was not dropped", id)
+		}
+	}
+	const acceptance = "example.com/generated/acceptance"
+	for _, id := range []string{acceptance, acceptance + " [" + acceptance + ".test]"} {
+		if _, found := pkgs[id]; !found {
+			t.Errorf("package %q has a handwritten test and is missing", id)
+		}
 	}
 }
 

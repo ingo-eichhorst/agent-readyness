@@ -227,6 +227,27 @@ func TestCategoryScore_AllAvailable(t *testing.T) {
 	}
 }
 
+// TestWeightedAverages_PerfectScoresStayOnScale verifies that rounding does not lift
+// the average of perfect scores above the scale, for the weights of every category.
+func TestWeightedAverages_PerfectScoresStayOnScale(t *testing.T) {
+	cfg := DefaultConfig()
+	var categories []types.CategoryScore
+	for name, category := range cfg.Categories {
+		var subs []types.SubScore
+		for _, metric := range category.Metrics {
+			subs = append(subs, types.SubScore{MetricName: metric.Name, Score: 10, Weight: metric.Weight, Available: true})
+		}
+		got := CategoryScore(subs)
+		if got > 10 || got < 9.999999 {
+			t.Errorf("CategoryScore(%s, all 10s) = %v, want 10", name, got)
+		}
+		categories = append(categories, types.CategoryScore{Name: name, Score: 10, Weight: category.Weight})
+	}
+	if got := (&Scorer{Config: cfg}).computeComposite(categories); got > 10 {
+		t.Errorf("computeComposite(all 10s) = %v, want 10", got)
+	}
+}
+
 func TestCategoryScore_SkipUnavailable(t *testing.T) {
 	subs := []types.SubScore{
 		{MetricName: "a", Score: 8, Weight: 0.5, Available: true},
@@ -590,11 +611,11 @@ func TestScoreC3_MetricExtraction(t *testing.T) {
 	got := scoreCategory(s, ar)
 
 	expected := map[string]float64{
-		"max_dir_depth":        5.0,
-		"module_fanout_avg":    4.0,
-		"circular_deps":        2.0,
+		"max_dir_depth":         5.0,
+		"module_fanout_avg":     4.0,
+		"circular_deps":         2.0,
 		"import_complexity_avg": 3.0,
-		"dead_exports":         3.0,
+		"dead_exports":          3.0,
 	}
 
 	for _, ss := range got.SubScores {

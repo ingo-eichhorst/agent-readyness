@@ -211,3 +211,46 @@ func TestC1_NameAndCategory(t *testing.T) {
 		t.Errorf("Name() = %q, want %q", analyzer.Name(), "C1: Code Health")
 	}
 }
+
+// --- Generated files ---
+
+// TestC1_FileSizeIgnoresGeneratedFiles verifies that neither the test main file in
+// the build cache nor a generated file of the module counts as a source file.
+func TestC1_FileSizeIgnoresGeneratedFiles(t *testing.T) {
+	tests := []struct {
+		fixture     string
+		wantFiles   int
+		wantLargest string
+	}{
+		{"with-tests", 2, "calc.go"},
+		{"generated", 3, "model.go"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.fixture, func(t *testing.T) {
+			analyzer := &C1Analyzer{}
+			analyzer.SetGoPackages(loadTestPackages(t, tt.fixture))
+
+			_, _, _, fileSize, fileLOCs, _ := analyzer.analyzeGoC1()
+			if len(fileLOCs) != tt.wantFiles {
+				t.Errorf("counted %d files, want %d", len(fileLOCs), tt.wantFiles)
+			}
+			if got := filepath.Base(fileSize.MaxEntity); got != tt.wantLargest {
+				t.Errorf("largest file = %s (%d lines), want %s", fileSize.MaxEntity, fileSize.Max, tt.wantLargest)
+			}
+		})
+	}
+}
+
+// TestC1_CouplingIgnoresGeneratedFiles verifies that only imports of handwritten files
+// count, and that the module path is found although the first package has no source file.
+func TestC1_CouplingIgnoresGeneratedFiles(t *testing.T) {
+	analyzer := &C1Analyzer{}
+	analyzer.SetGoPackages(loadTestPackages(t, "generated"))
+
+	_, _, _, _, _, coupling := analyzer.analyzeGoC1()
+	// hand.go imports model. The generated order_names.go also imports wiring.
+	if got := coupling.efferent["example.com/generated/mixed"]; got != 1 {
+		t.Errorf("efferent coupling of mixed = %d, want 1", got)
+	}
+}

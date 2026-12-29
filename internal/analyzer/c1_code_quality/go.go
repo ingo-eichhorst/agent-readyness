@@ -397,9 +397,9 @@ func detectModulePath(pkgs []*parser.ParsedPackage) string {
 		return ""
 	}
 
-	// Try to find go.mod by walking up from the first package's file
-	if len(pkgs[0].GoFiles) > 0 {
-		dir := filepath.Dir(pkgs[0].GoFiles[0])
+	// Try to find go.mod by walking up from the first source file
+	if goFile := shared.FirstGoFile(pkgs); goFile != "" {
+		dir := filepath.Dir(goFile)
 		for {
 			modFile := filepath.Join(dir, "go.mod")
 			data, err := os.ReadFile(modFile)

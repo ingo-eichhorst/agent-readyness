@@ -207,6 +207,28 @@ func TestC6_CoberturaParsing(t *testing.T) {
 	}
 }
 
+// A report about no lines at all means 0 % in every format.
+func TestC6_CoverageOfNoLines(t *testing.T) {
+	tests := []struct{ name, file, content string }{
+		{"go", "cover.out", "mode: set\n"},
+		{"lcov", "lcov.info", "TN:\n"},
+		{"cobertura 0/0", "coverage.xml", `<coverage line-rate="NaN"></coverage>`},
+		{"cobertura 1/0", "coverage.xml", `<coverage line-rate="Infinity"></coverage>`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, tt.file), []byte(tt.content), 0644); err != nil {
+				t.Fatal(err)
+			}
+			pct, _, err := (&C6Analyzer{}).parseCoverage(dir)
+			if err != nil || pct != 0 {
+				t.Errorf("parseCoverage = %v, %v, want 0", pct, err)
+			}
+		})
+	}
+}
+
 func TestC6_NoCoverageFile(t *testing.T) {
 	a := &C6Analyzer{}
 

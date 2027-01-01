@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"go/ast"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -420,7 +421,13 @@ func parseCobertura(path string) (float64, error) {
 		return 0, err
 	}
 
-	return report.LineRate * coberturaToPercent, nil
+	// A rate that was divided by 0 lines is "NaN" or "Infinity" in the file. Without lines
+	// the coverage is 0, as in the other formats.
+	percent := report.LineRate * coberturaToPercent
+	if math.IsNaN(percent) || math.IsInf(percent, 0) {
+		return 0, nil
+	}
+	return percent, nil
 }
 
 // externalDepPackages are packages that indicate a test has external dependencies.

@@ -10,7 +10,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -33,7 +33,6 @@ const (
 	charsPerToken       = 4
 	maxSampledFiles     = 5
 	toPercentC4         = 100.0
-	minCodeBlockMatches = 2
 )
 
 // C4Analyzer implements the pipeline.Analyzer interface for C4: Documentation Quality.
@@ -290,26 +289,15 @@ func finalizeLLMMetrics(metrics *types.C4Metrics, totalTokens int, rootDir strin
 	metrics.LLMFilesSampled = countSampledFiles(rootDir)
 }
 
-// readReadmeContent reads the README file content.
+// readReadmeContent returns the README that counts, cut to readmeTruncateLimit bytes to
+// save tokens, or "" if there is none.
 func readReadmeContent(rootDir string) string {
-	readmePaths := []string{
-		filepath.Join(rootDir, "README.md"),
-		filepath.Join(rootDir, "README"),
-		filepath.Join(rootDir, "readme.md"),
-		filepath.Join(rootDir, "Readme.md"),
+	readmes := findReadmes(rootDir)
+	if len(readmes) == 0 {
+		return ""
 	}
-
-	for _, path := range readmePaths {
-		content, err := os.ReadFile(path)
-		if err == nil {
-			// Truncate very large READMEs to save tokens
-			if len(content) > readmeTruncateLimit {
-				content = content[:readmeTruncateLimit]
-			}
-			return string(content)
-		}
-	}
-	return ""
+	content := readmes[0].content
+	return content[:min(len(content), readmeTruncateLimit)]
 }
 
 // collectExampleContent gathers example code for evaluation.
@@ -362,15 +350,16 @@ func collectExampleFilesFromDir(dir string, examples *strings.Builder) bool {
 	return count > 0
 }
 
+// collectExamplesFromReadme adds the first examples of the first README that has any.
 func collectExamplesFromReadme(rootDir string, examples *strings.Builder) {
-	readmeContent := readReadmeContent(rootDir)
-	codeBlocks := extractCodeBlocks(readmeContent)
-
-	for i, block := range codeBlocks {
-		if i >= maxExampleFiles {
-			break
+	for _, readme := range findReadmes(rootDir) {
+		codeBlocks := readme.examples()
+		for i, block := range codeBlocks[:min(len(codeBlocks), maxExampleFiles)] {
+			examples.WriteString(fmt.Sprintf("=== README Example %d ===\n%s\n\n", i+1, block))
 		}
-		examples.WriteString(fmt.Sprintf("=== README Example %d ===\n%s\n\n", i+1, block))
+		if len(codeBlocks) > 0 {
+			return
+		}
 	}
 }
 
@@ -471,16 +460,8 @@ func estimateTokens(content string) int {
 func countSampledFiles(rootDir string) int {
 	count := 0
 
-	// README
-	readmePaths := []string{
-		filepath.Join(rootDir, "README.md"),
-		filepath.Join(rootDir, "README"),
-	}
-	for _, path := range readmePaths {
-		if _, err := os.Stat(path); err == nil {
-			count++
-			break
-		}
+	if len(findReadmes(rootDir)) > 0 {
+		count++
 	}
 
 	// Examples
@@ -506,32 +487,14 @@ func countSampledFiles(rootDir string) int {
 	return count
 }
 
-// analyzeReadme checks for README presence and counts words.
-//
-// Checks multiple naming conventions (case-insensitive):
-// - README.md, README, readme.md, Readme.md, README.txt
-// - Returns presence flag and word count for scoring
-//
-// Word counting uses unicode-aware space detection for accuracy across languages.
+// analyzeReadme checks for a README and returns its number of words. If there are several,
+// the longest counts. See findReadmes for the names and folders.
 func analyzeReadme(rootDir string) (bool, int) {
-	readmePaths := []string{
-		filepath.Join(rootDir, "README.md"),
-		filepath.Join(rootDir, "README"),
-		filepath.Join(rootDir, "readme.md"),
-		filepath.Join(rootDir, "Readme.md"),
-		filepath.Join(rootDir, "README.txt"),
+	readmes := findReadmes(rootDir)
+	if len(readmes) == 0 {
+		return false, 0
 	}
-
-	for _, path := range readmePaths {
-		content, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		wordCount := countWords(string(content))
-		return true, wordCount
-	}
-
-	return false, 0
+	return true, readmes[0].words
 }
 
 // countWords counts words in text using unicode space detection.
@@ -551,33 +514,16 @@ func countWords(text string) int {
 	return words
 }
 
-// analyzeChangelog checks for CHANGELOG presence.
-// Recognizes common changelog file naming conventions: CHANGELOG, HISTORY, CHANGES.
-// Returns boolean indicating whether project maintains a changelog.
+// analyzeChangelog checks for a changelog: CHANGELOG, CHANGES, HISTORY, NEWS or RELEASES.
 func analyzeChangelog(rootDir string) bool {
-	changelogPaths := []string{
-		filepath.Join(rootDir, "CHANGELOG.md"),
-		filepath.Join(rootDir, "CHANGELOG"),
-		filepath.Join(rootDir, "changelog.md"),
-		filepath.Join(rootDir, "Changelog.md"),
-		filepath.Join(rootDir, "HISTORY.md"),
-		filepath.Join(rootDir, "CHANGES.md"),
-	}
-
-	for _, path := range changelogPaths {
-		if _, err := os.Stat(path); err == nil {
-			return true
-		}
-	}
-
-	return false
+	return hasDoc(rootDir, changelogNames)
 }
 
 // analyzeExamples checks for examples directory or code blocks in README.
 //
 // Two detection methods:
 // - Filesystem: Checks for examples/, example/, or _examples/ directories
-// - README: Counts fenced code blocks (```) in README.md (minimum 2 blocks required)
+// - README: Looks for a code example in the format of the file (see docExamples)
 //
 // Returns true if either method finds examples, indicating code samples are provided.
 func analyzeExamples(rootDir string) bool {
@@ -593,36 +539,14 @@ func analyzeExamples(rootDir string) bool {
 		}
 	}
 
-	// Check for code blocks in README.md
-	readmePath := filepath.Join(rootDir, "README.md")
-	content, err := os.ReadFile(readmePath)
-	if err != nil {
-		return false
-	}
-
-	// Count fenced code blocks (```)
-	codeBlockPattern := regexp.MustCompile("(?m)^```")
-	matches := codeBlockPattern.FindAllIndex(content, -1)
-	// Need at least 2 matches (open and close) for a code block
-	return len(matches) >= minCodeBlockMatches
+	return slices.ContainsFunc(findReadmes(rootDir), func(r readme) bool {
+		return len(r.examples()) > 0
+	})
 }
 
-// analyzeContributing checks for CONTRIBUTING presence.
+// analyzeContributing checks for a contribution guide.
 func analyzeContributing(rootDir string) bool {
-	contributingPaths := []string{
-		filepath.Join(rootDir, "CONTRIBUTING.md"),
-		filepath.Join(rootDir, "CONTRIBUTING"),
-		filepath.Join(rootDir, "contributing.md"),
-		filepath.Join(rootDir, ".github", "CONTRIBUTING.md"),
-	}
-
-	for _, path := range contributingPaths {
-		if _, err := os.Stat(path); err == nil {
-			return true
-		}
-	}
-
-	return false
+	return hasDoc(rootDir, contributingNames)
 }
 
 // analyzeDiagrams checks for architecture diagrams in docs/.

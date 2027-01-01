@@ -332,7 +332,7 @@ type RequestOptions = { timeout: number; };
 	}
 	defer tree.Close()
 
-	consistent, total := tsNamingConsistency(tree.RootNode(), wellNamed)
+	consistent, total := tsNamingConsistency(tree.RootNode(), wellNamed, ".ts")
 	if total == 0 {
 		t.Fatal("total naming-checked identifiers = 0, want > 0")
 	}
@@ -359,7 +359,7 @@ type request_options = { timeout: number; };
 	}
 	defer tree2.Close()
 
-	consistent2, total2 := tsNamingConsistency(tree2.RootNode(), badlyNamed)
+	consistent2, total2 := tsNamingConsistency(tree2.RootNode(), badlyNamed, ".ts")
 	if total2 == 0 {
 		t.Fatal("total2 = 0, want > 0")
 	}

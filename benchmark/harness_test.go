@@ -1,0 +1,140 @@
+//go:build benchmark
+
+package benchmark
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The names start with TestBenchmarkRepos so that the documented command
+// (-run TestBenchmarkRepos) runs these tests too. None of them uses the network.
+
+// newOrigin creates a git repo with one commit of 2020-01-01 on branch main,
+// tagged v1.0.0, and returns its path and the SHA of the commit.
+func newOrigin(t *testing.T) (dir, sha string) {
+	t.Helper()
+	dir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.py"), []byte("def hi():\n    return 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const date = "2020-01-01T00:00:00Z"
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"checkout", "-q", "-b", "main"},
+		{"add", "."},
+		{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "first"},
+		{"-c", "tag.gpgsign=false", "tag", "v1.0.0"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir, headOf(t, dir)
+}
+
+func headOf(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := runGit(dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(out)
+}
+
+func TestBenchmarkReposPins(t *testing.T) {
+	origin, sha := newOrigin(t)
+
+	tests := []struct {
+		name   string
+		commit string
+		ok     bool
+	}{
+		{"tag", "v1.0.0", true},
+		{"full SHA", sha, true},
+		{"unknown tag", "v9.9.9", false},
+		{"unknown SHA", strings.Repeat("0123", 10), false},
+		{"branch", "main", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reposDir := t.TempDir()
+			good := BenchmarkRepo{Name: "good-repo", Language: "python", URL: origin, Commit: sha}
+			repo := BenchmarkRepo{Name: "some-repo", Language: "python", URL: origin, Commit: tt.commit}
+
+			err := cloneRepos([]BenchmarkRepo{good, repo}, reposDir)
+			if tt.ok {
+				if err != nil {
+					t.Fatalf("cloneRepos: %v", err)
+				}
+				if got := headOf(t, filepath.Join(reposDir, "python", "some-repo")); got != sha {
+					t.Errorf("HEAD = %s, want %s", got, sha)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("cloneRepos accepted %q", tt.commit)
+			}
+			if !strings.Contains(err.Error(), "some-repo") || strings.Contains(err.Error(), "good-repo") {
+				t.Errorf("error should name some-repo and only that: %v", err)
+			}
+		})
+	}
+}
+
+func TestBenchmarkReposConfig(t *testing.T) {
+	if _, err := loadConfig("benchmark.yaml"); err != nil {
+		t.Errorf("benchmark.yaml: %v", err)
+	}
+
+	tests := []struct {
+		name, yaml, want string
+	}{
+		{"no reference date", "repos:\n  - name: a\n    commit: v1\n", "reference_date"},
+		{"no commit", "reference_date: 2027-01-01\nrepos:\n  - name: a\n", "a: commit"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "benchmark.yaml")
+			if err := os.WriteFile(path, []byte(tt.yaml), 0644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := loadConfig(path)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("loadConfig error = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// The scan has to hand the reference date to C5: ten years make a repo stale, and
+// the scores follow the reference date and not the day of the run.
+func TestBenchmarkReposReferenceDate(t *testing.T) {
+	dir, _ := newOrigin(t)
+	c5On := func(year int) float64 {
+		t.Helper()
+		g, err := scanRepo(dir, time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range g.Categories {
+			if c.Name == "C5" {
+				return c.Score
+			}
+		}
+		t.Fatal("no C5 score")
+		return 0
+	}
+
+	fresh, stale := c5On(2020), c5On(2030)
+	if fresh <= stale {
+		t.Errorf("C5 = %.2f in 2020 and %.2f in 2030, want it to sink", fresh, stale)
+	}
+}

@@ -135,6 +135,16 @@ func (p *pipeline) DisableLLM() {
 	}
 }
 
+// SetReferenceDate makes C5 measure staleness up to date instead of today.
+// The benchmark uses it to keep the scores of pinned commits stable.
+func (p *pipeline) SetReferenceDate(date time.Time) {
+	for _, a := range p.analyzers {
+		if c5, ok := a.(*analyzer.C5Analyzer); ok {
+			c5.SetReferenceDate(date)
+		}
+	}
+}
+
 // SetStatusWriter sets where warnings and notices go. By default they share the
 // report's writer, except with JSON output, where they go to stderr.
 func (p *pipeline) SetStatusWriter(w io.Writer) {

@@ -1,3 +1,9 @@
+# Today's date for the benchmark. C5 measures how stale a repo is up to this day,
+# so the scores do not sink from one day to the next. After a change, regenerate
+# the golden files.
+reference_date: 2027-01-01
+
+# Every commit is a tag or a full SHA, never a branch. The run fails if a ref does not exist.
 repos:
   # Go repos: tiny → large, high → low quality
   - name: cobra
@@ -93,7 +99,7 @@ repos:
   - name: gg
     language: go
     url: https://github.com/fogleman/gg
-    commit: "main"
+    commit: "8febc0f526adecda6f8ae80f3869b7cd77e52984" # master on 2027-01-01
     size: small
     expected_quality: very_low
     expected_score_range: [6, 8]
@@ -166,7 +172,7 @@ repos:
   - name: python-slugify
     language: python
     url: https://github.com/un33k/python-slugify
-    commit: "8.0.4"
+    commit: "v8.0.4"
     size: tiny
     expected_quality: low
     expected_score_range: [6, 7]
@@ -174,7 +180,7 @@ repos:
   - name: result
     language: python
     url: https://github.com/rustedpy/result
-    commit: "0.17.0"
+    commit: "v0.17.0"
     size: tiny
     expected_quality: low
     expected_score_range: [8, 9]
@@ -257,7 +263,7 @@ repos:
   - name: changesets
     language: typescript
     url: https://github.com/changesets/changesets
-    commit: "v2.28.1"
+    commit: "@changesets/cli@2.28.1"
     size: medium
     expected_quality: medium
     expected_score_range: [6, 7]
@@ -291,7 +297,7 @@ repos:
   - name: prpl-server
     language: typescript
     url: https://github.com/Polymer/prpl-server
-    commit: "v3.1.0"
+    commit: "816372f4d8ad7321a3f0a28498672a18e8ac38e0" # last commit of the archived repo; the last release is v1.4.2
     size: small
     expected_quality: very_low
     expected_score_range: [6, 7]

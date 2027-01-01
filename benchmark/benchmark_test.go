@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -37,7 +38,8 @@ type BenchmarkRepo struct {
 
 // BenchmarkConfig is the top-level structure of benchmark.yaml.
 type BenchmarkConfig struct {
-	Repos []BenchmarkRepo `yaml:"repos"`
+	ReferenceDate time.Time       `yaml:"reference_date"` // today's date for C5
+	Repos         []BenchmarkRepo `yaml:"repos"`
 }
 
 // GoldenFile is the minimal, stable structure stored in golden files.
@@ -69,7 +71,9 @@ func TestBenchmarkRepos(t *testing.T) {
 
 	// Clone all repos in parallel
 	fmt.Fprintf(os.Stderr, "Cloning %d repos...\n", len(cfg.Repos))
-	cloneRepos(t, cfg.Repos, reposDir)
+	if err := cloneRepos(cfg.Repos, reposDir); err != nil {
+		t.Fatal(err)
+	}
 
 	// Results table for summary
 	type result struct {
@@ -104,7 +108,7 @@ func TestBenchmarkRepos(t *testing.T) {
 
 			start := time.Now()
 			repoDir := filepath.Join(reposDir, repo.Language, repo.Name)
-			scored, scanErr := scanRepo(repoDir)
+			scored, scanErr := scanRepo(repoDir, cfg.ReferenceDate)
 
 			r := result{name: repo.Name, lang: repo.Language}
 
@@ -185,7 +189,8 @@ func TestBenchmarkRepos(t *testing.T) {
 	}
 }
 
-// loadConfig reads and parses benchmark.yaml.
+// loadConfig reads and parses benchmark.yaml. It rejects a config that would let
+// the scores change by themselves: no reference date, or a repo without a commit.
 func loadConfig(path string) (*BenchmarkConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -195,12 +200,20 @@ func loadConfig(path string) (*BenchmarkConfig, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, err
 	}
+	if cfg.ReferenceDate.IsZero() {
+		return nil, fmt.Errorf("reference_date is missing")
+	}
+	for _, repo := range cfg.Repos {
+		if repo.Commit == "" {
+			return nil, fmt.Errorf("%s: commit is missing", repo.Name)
+		}
+	}
 	return &cfg, nil
 }
 
 // cloneRepos clones repos in parallel, skipping if already at the correct commit.
-func cloneRepos(t *testing.T, repos []BenchmarkRepo, reposDir string) {
-	t.Helper()
+// The error names every repo that could not be checked out.
+func cloneRepos(repos []BenchmarkRepo, reposDir string) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var errs []string
@@ -235,8 +248,20 @@ func cloneRepos(t *testing.T, repos []BenchmarkRepo, reposDir string) {
 
 	wg.Wait()
 	if len(errs) > 0 {
-		t.Fatalf("clone errors:\n%s", strings.Join(errs, "\n"))
+		return fmt.Errorf("clone errors:\n%s", strings.Join(errs, "\n"))
 	}
+	return nil
+}
+
+var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// pinnedRef returns the ref to fetch for a commit in benchmark.yaml, which is a
+// full SHA or a tag. A branch is no pin, so its name does not resolve.
+func pinnedRef(commit string) string {
+	if fullSHA.MatchString(commit) {
+		return commit
+	}
+	return "refs/tags/" + commit
 }
 
 // ensureRepo clones or verifies a repo at the given commit using shallow fetch.
@@ -274,12 +299,10 @@ func ensureRepo(dir, url, commit string) error {
 		return fmt.Errorf("git init: %w", err)
 	}
 
-	// Try shallow fetch of the commit/tag
-	if _, err := runGit(dir, "fetch", "--depth=500", url, commit); err != nil {
-		// If that fails (e.g., short hash), try fetching default branch
-		if _, err2 := runGit(dir, "fetch", "--depth=500", url); err2 != nil {
-			return fmt.Errorf("git fetch %s at %s: %w", url, commit, err)
-		}
+	// Fetch the pinned ref or fail. Any other commit would be scored under the
+	// name of the pin.
+	if _, err := runGit(dir, "fetch", "--depth=500", url, pinnedRef(commit)); err != nil {
+		return fmt.Errorf("git fetch %s at %s: %w", url, commit, err)
 	}
 
 	if _, err := runGit(dir, "checkout", "FETCH_HEAD"); err != nil {
@@ -300,8 +323,9 @@ func runGit(dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// scanRepo runs the ARS pipeline on a directory with LLM disabled.
-func scanRepo(dir string) (*GoldenFile, error) {
+// scanRepo runs the ARS pipeline on a directory with LLM disabled and with
+// referenceDate in place of today's date.
+func scanRepo(dir string, referenceDate time.Time) (*GoldenFile, error) {
 	cfg, err := scoring.LoadConfig("")
 	if err != nil {
 		return nil, fmt.Errorf("load scoring config: %w", err)
@@ -310,6 +334,7 @@ func scanRepo(dir string) (*GoldenFile, error) {
 	var buf bytes.Buffer
 	p := pipeline.New(&buf, false, cfg, 0, true, nil)
 	p.DisableLLM()
+	p.SetReferenceDate(referenceDate)
 
 	if err := p.Run(dir); err != nil {
 		return nil, fmt.Errorf("pipeline run: %w", err)

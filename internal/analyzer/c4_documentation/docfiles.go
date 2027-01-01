@@ -1,6 +1,7 @@
 package c4
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -11,8 +12,10 @@ import (
 
 // Limits for documentation files. The scanned repository is not trusted.
 const (
-	maxDocBytes = 1 << 20 // bytes read of one README, the rest does not count
-	maxReadmes  = 20      // READMEs read per folder scanned: symlinks can give one file any number of names
+	maxDocBytes = 1 << 20 // bytes read of one file, the rest does not count
+	// Symlinks can give one file or folder any number of names.
+	maxReadmes         = 20 // READMEs read
+	maxFolderSpellings = 3  // folders called docs, Docs, DOCS, ...
 )
 
 // docEndings are the endings of documentation files, the preferred one first.
@@ -53,15 +56,8 @@ func findReadmes(dir string) []readme {
 	}
 	defer root.Close()
 
-	folders := []string{"."}
-	// GitHub looks into .github/ and docs/ only at the top of a repository. Further down,
-	// docs/README.md would hide the README of the repository.
-	if gitRoot := findGitRoot(dir); gitRoot == "" || gitRoot == dir {
-		folders = docFolders(root)
-	}
-
 	var readmes []readme
-	for _, file := range findDocs(root, folders, readmeNames) {
+	for _, file := range findDocs(root, docFolders(root), readmeNames) {
 		if len(readmes) == maxReadmes {
 			break
 		}
@@ -96,13 +92,15 @@ func docFolders(root *os.Root) []string {
 	folders := []string{"."}
 	entries, _ := fs.ReadDir(root.FS(), ".")
 	for _, wanted := range []string{".github", "docs"} {
+		spellings := 0
 		for _, entry := range entries {
-			if !strings.EqualFold(entry.Name(), wanted) {
+			if spellings == maxFolderSpellings || !strings.EqualFold(entry.Name(), wanted) {
 				continue
 			}
 			// Only folders: listing a pipe would block forever.
 			if info, err := root.Stat(entry.Name()); err == nil && info.IsDir() {
 				folders = append(folders, entry.Name())
+				spellings++
 			}
 		}
 	}
@@ -111,29 +109,43 @@ func docFolders(root *os.Root) []string {
 
 // findDocs returns the regular files in the folders that have one of the names, in upper
 // or lower case, and one of docEndings. The order is always the same: by folder, by
-// ending, then by file name. A symlink counts if it stays below the root.
+// ending, then by file name. Symlinks count, but os.Root follows neither those that lead
+// out of the root nor absolute ones.
 func findDocs(root *os.Root, folders, names []string) []docFile {
 	var found []docFile
 	for _, folder := range folders {
 		entries, _ := fs.ReadDir(root.FS(), folder) // sorted by name
 		for _, ending := range docEndings {
-			for _, entry := range entries {
-				stem, ok := strings.CutSuffix(strings.ToLower(entry.Name()), ending)
-				if !ok || !slices.Contains(names, stem) {
-					continue
-				}
-				file := path.Join(folder, entry.Name())
-				if info, err := root.Stat(file); err == nil && info.Mode().IsRegular() {
-					found = append(found, docFile{path: file, ending: ending})
-				}
-			}
+			found = append(found, docsWithEnding(root, folder, entries, names, ending)...)
 		}
 	}
 	return found
 }
 
-// readDoc reads the first maxDocBytes of a file.
+// docsWithEnding returns the regular files among the entries of a folder that have one of
+// the names and the given ending.
+func docsWithEnding(root *os.Root, folder string, entries []fs.DirEntry, names []string, ending string) []docFile {
+	var found []docFile
+	for _, entry := range entries {
+		stem, ok := strings.CutSuffix(strings.ToLower(entry.Name()), ending)
+		if !ok || !slices.Contains(names, stem) {
+			continue
+		}
+		file := path.Join(folder, entry.Name())
+		if info, err := root.Stat(file); err == nil && info.Mode().IsRegular() {
+			found = append(found, docFile{path: file, ending: ending})
+		}
+	}
+	return found
+}
+
+// readDoc reads the first maxDocBytes of a regular file. Opening a pipe could block forever.
 func readDoc(root *os.Root, file string) (string, error) {
+	if info, err := root.Stat(file); err != nil {
+		return "", err
+	} else if !info.Mode().IsRegular() {
+		return "", errors.New("not a regular file")
+	}
 	source, err := root.Open(file)
 	if err != nil {
 		return "", err

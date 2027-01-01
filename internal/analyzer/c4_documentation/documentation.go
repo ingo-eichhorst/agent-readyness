@@ -108,15 +108,17 @@ func (a *C4Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 //
 // When the scan target is a subdirectory of a git repo, also consults the git toplevel
 // so that root-level docs (the conventional location for polyglot/multi-module repos)
-// are not reported as missing. Scan-dir hits take precedence over git-root hits.
+// are not reported as missing. The longer README counts, so that a short one in the
+// scan-dir does not hide the one of the repository.
 func analyzeStaticDocs(rootDir string, metrics *types.C4Metrics) {
 	searchDirs := []string{rootDir}
 	if gitRoot := findGitRoot(rootDir); gitRoot != "" && gitRoot != rootDir {
 		searchDirs = append(searchDirs, gitRoot)
 	}
 	for _, dir := range searchDirs {
-		if !metrics.ReadmePresent {
-			metrics.ReadmePresent, metrics.ReadmeWordCount = analyzeReadme(dir)
+		if present, words := analyzeReadme(dir); present {
+			metrics.ReadmePresent = true
+			metrics.ReadmeWordCount = max(metrics.ReadmeWordCount, words)
 		}
 		if !metrics.ChangelogPresent {
 			metrics.ChangelogPresent = analyzeChangelog(dir)
@@ -555,6 +557,11 @@ func analyzeDiagrams(rootDir string) bool {
 	if _, err := os.Stat(docsDir); err != nil {
 		docsDir = rootDir // Fall back to root if no docs/ dir
 	}
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
 
 	diagramExtensions := []string{".png", ".svg", ".mermaid", ".drawio", ".puml"}
 	diagramKeywords := []string{"architecture", "diagram", "flow", "sequence", "class", "er", "uml"}
@@ -583,10 +590,12 @@ func analyzeDiagrams(rootDir string) bool {
 
 		// Also check for mermaid blocks in markdown
 		if ext == ".md" {
-			content, err := os.ReadFile(path)
-			if err == nil && bytes.Contains(content, []byte("```mermaid")) {
-				found = true
+			file, err := filepath.Rel(rootDir, path)
+			if err != nil {
+				return nil
 			}
+			content, err := readDoc(root, file)
+			found = err == nil && strings.Contains(content, "```mermaid")
 		}
 
 		return nil

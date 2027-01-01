@@ -152,26 +152,29 @@ func TestFindReadmes_FixedOrder(t *testing.T) {
 	}
 }
 
-// In a folder of a larger repository, docs/README.md must not hide the README of the
-// repository. At the top, docs/ counts.
-func TestFindReadmes_DocsOnlyAtTheTop(t *testing.T) {
-	repo := t.TempDir()
-	writeFiles(t, repo, map[string]string{
-		".git/HEAD":               "ref: refs/heads/main",
-		"README.md":               words(50),
-		"pkg/a/docs/README.md":    "An index",
-		"pkg/a/.github/README.md": "An index",
-	})
-	metrics := &types.C4Metrics{}
-	analyzeStaticDocs(filepath.Join(repo, "pkg", "a"), metrics)
-	if metrics.ReadmeWordCount != 50 {
-		t.Errorf("ReadmeWordCount = %d, want the 50 words of the repository", metrics.ReadmeWordCount)
+// In a folder of a larger repository, a short README must not hide the one of the
+// repository, and a long one counts.
+func TestAnalyzeStaticDocs_LongerReadmeCounts(t *testing.T) {
+	for _, name := range []string{"README.md", "README.rst", "docs/README.md", ".github/README.md"} {
+		for count, want := range map[int]int{2: 50, 80: 80} {
+			repo := t.TempDir()
+			writeFiles(t, repo, map[string]string{
+				".git/HEAD":     "ref: refs/heads/main",
+				"README.md":     words(50),
+				"pkg/a/" + name: words(count),
+			})
+			metrics := &types.C4Metrics{}
+			analyzeStaticDocs(filepath.Join(repo, "pkg", "a"), metrics)
+			if !metrics.ReadmePresent || metrics.ReadmeWordCount != want {
+				t.Errorf("%s with %d words below a README with 50: got %d words, want %d", name, count, metrics.ReadmeWordCount, want)
+			}
+		}
 	}
 }
 
 func TestDocumentationFiles_Symlinks(t *testing.T) {
 	outside := t.TempDir()
-	writeFiles(t, outside, map[string]string{"secret.txt": "a secret", "docs/CHANGELOG.md": "x", "docs/README.md": "a secret"})
+	writeFiles(t, outside, map[string]string{"secret.txt": "a secret\n```mermaid\n```\n", "docs/CHANGELOG.md": "x", "docs/README.md": "a secret"})
 
 	t.Run("below the root", func(t *testing.T) {
 		dir := t.TempDir()
@@ -197,6 +200,9 @@ func TestDocumentationFiles_Symlinks(t *testing.T) {
 		if analyzeChangelog(dir) || analyzeContributing(dir) {
 			t.Error("files outside the root must not count")
 		}
+		if analyzeDiagrams(dir) {
+			t.Error("a diagram outside the root must not count")
+		}
 	})
 	t.Run("broken or circular", func(t *testing.T) {
 		dir := t.TempDir()
@@ -220,6 +226,7 @@ func TestFindReadmes_Limits(t *testing.T) {
 			t.Errorf("a large README has %d words, want those within the limit", count)
 		}
 	})
+	// Where the file system ignores case, this is only one file.
 	t.Run("number", func(t *testing.T) {
 		dir := t.TempDir()
 		files := make(map[string]string)
@@ -235,6 +242,16 @@ func TestFindReadmes_Limits(t *testing.T) {
 		writeFiles(t, dir, files)
 		if got := len(findReadmes(dir)); got > maxReadmes {
 			t.Errorf("read %d READMEs, want at most %d", got, maxReadmes)
+		}
+	})
+	// Where the file system ignores case, this is only one folder.
+	t.Run("folders", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, name := range []string{"docs", "Docs", "DOcs", "DOCs", "DOCS"} {
+			writeFiles(t, dir, map[string]string{name + "/README.md": "x"})
+		}
+		if got := len(findReadmes(dir)); got > maxFolderSpellings {
+			t.Errorf("read %d READMEs, want at most %d", got, maxFolderSpellings)
 		}
 	})
 }

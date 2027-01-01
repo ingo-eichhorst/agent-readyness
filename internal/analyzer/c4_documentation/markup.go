@@ -63,8 +63,12 @@ func isWordChar(r rune) bool {
 }
 
 var (
+	// rstExplicit matches the start of everything that is not simply text: "..".
+	rstExplicit = regexp.MustCompile(`^\.\.(\s|$)`)
 	// rstDirective matches ".. name:: argument".
-	rstDirective = regexp.MustCompile(`^\.\.\s+([\w.+:-]*\w)::(?:\s+(.*))?$`)
+	rstDirective = regexp.MustCompile(`^\.\.\s+([\w.+:-]*\w) ?::(?:\s+(.*))?$`)
+	// rstTarget matches a link target, ".. _name: address" or ".. __: address".
+	rstTarget = regexp.MustCompile(`^\.\.\s+_`)
 	// rstFootnote matches the label of a footnote or citation, ".. [1]".
 	rstFootnote = regexp.MustCompile(`^\.\.\s+\[[^\]]+\]`)
 	// rstOption matches an option of a directive, ":alt: text".
@@ -72,7 +76,7 @@ var (
 	// rstLinkTarget matches the address in "`text <address>`_".
 	rstLinkTarget = regexp.MustCompile("([^`\\s])\\s*<[^<>]*>(`__?)")
 	// rstSubstitution matches "|name|", which nearly always stands for a badge.
-	rstSubstitution = regexp.MustCompile(`(?m)(^|\s)\|[^\s|]+\|_{0,2}`)
+	rstSubstitution = regexp.MustCompile(`(?m)(^|\s)\|[^\s|]([^|\n]*[^\s|])?\|_{0,2}`)
 )
 
 var (
@@ -92,7 +96,7 @@ func parseRST(content string) (text string, examples []string) {
 		trimmed := strings.TrimSpace(line)
 		next := pos + 1
 		switch {
-		case trimmed == ".." || strings.HasPrefix(trimmed, ".. "):
+		case rstExplicit.MatchString(trimmed):
 			words, example, end := parseRSTExplicit(lines, pos)
 			kept = append(kept, words)
 			if strings.TrimSpace(example) != "" {
@@ -131,10 +135,18 @@ func parseRSTExplicit(lines []string, pos int) (words, example string, next int)
 	if label := rstFootnote.FindString(trimmed); label != "" {
 		return trimmed[len(label):], "", pos + 1
 	}
+	if rstTarget.MatchString(trimmed) {
+		// Its address can go on, but only up to a blank line.
+		limit := indentation(lines[pos])
+		next = pos + 1
+		for next < len(lines) && strings.TrimSpace(lines[next]) != "" && indentation(lines[next]) > limit {
+			next++
+		}
+		return "", "", next
+	}
 	directive := rstDirective.FindStringSubmatch(trimmed)
 	if directive == nil {
-		// A comment, a link target or a substitution. ".." alone hides nothing if a blank
-		// line follows.
+		// A comment or a substitution. ".." alone hides nothing if a blank line follows.
 		if trimmed == ".." && pos+1 < len(lines) && strings.TrimSpace(lines[pos+1]) == "" {
 			return "", "", pos + 1
 		}
@@ -234,7 +246,8 @@ func parseAsciiDoc(content string) (text string, examples []string) {
 }
 
 // underlinesTitle reports whether line pos is no block delimiter but belongs to the title
-// above it, as in "Usage" over "-----". Like Asciidoctor, it compares the lengths.
+// above it, as in "Usage" over "-----". Like Asciidoctor, it compares the lengths, and a
+// title cannot be the last line of a longer paragraph.
 func underlinesTitle(lines []string, pos int) bool {
 	underline := strings.TrimRight(lines[pos], " \t")
 	if pos == 0 || underline[0] != '-' && underline[0] != '+' {
@@ -244,8 +257,16 @@ func underlinesTitle(lines []string, pos int) bool {
 	if !strings.ContainsFunc(title, isWordChar) || adocMarkup.MatchString(title) || adocBlockTitle.MatchString(title) {
 		return false
 	}
+	if pos > 1 && !endsParagraph(strings.TrimRight(lines[pos-2], " \t")) {
+		return false
+	}
 	difference := utf8.RuneCountInString(title) - len(underline)
 	return -1 <= difference && difference <= 1
+}
+
+// endsParagraph reports whether the next line of an AsciiDoc file starts something new.
+func endsParagraph(line string) bool {
+	return line == "" || adocMarkup.MatchString(line) || adocDelimiter.MatchString(line)
 }
 
 // adocBlockEnd returns the line that closes the block opened in line pos, or the number

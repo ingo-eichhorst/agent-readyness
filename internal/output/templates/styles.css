@@ -451,6 +451,15 @@ header h1 {
   text-align: right;
 }
 
+.mmi-table tbody th {
+  font-weight: 400;
+}
+
+.mmi-table .mmi-has-evidence th,
+.mmi-table .mmi-has-evidence td {
+  border-bottom: none;
+}
+
 .mmi-table thead th {
   font-size: 0.75rem;
   color: var(--color-muted);
@@ -458,14 +467,10 @@ header h1 {
   letter-spacing: 0.05em;
 }
 
-.mmi-section th,
-.mmi-section td {
+.mmi-table .mmi-section th,
+.mmi-table .mmi-section td {
   padding-top: 1rem;
   font-weight: 600;
-}
-
-.mmi-table .mmi-has-evidence td {
-  border-bottom: none;
 }
 
 .mmi-table summary {

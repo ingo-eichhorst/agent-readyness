@@ -2,6 +2,7 @@ package output
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -17,8 +18,11 @@ const (
 	mmiFairMin = 4.0
 )
 
-// mmiListLimit is the number of reviewers or path patterns that are shown.
-const mmiListLimit = 10
+// Limits for text from the scanned repository.
+const (
+	mmiListLimit = 10   // reviewers or path patterns that are shown
+	mmiTextLimit = 1000 // characters of one text, enough for the ten members of a cycle
+)
 
 // mmiView holds what the terminal and the HTML report show of the MMI, so that both say
 // the same. Text from the scanned repository is not trusted: it has gone through
@@ -248,14 +252,20 @@ func viewMMIEvidence(items []types.EvidenceItem) []mmiEvidenceView {
 
 // printableText replaces everything that is not a visible character or a space. In a
 // terminal such a character could move the cursor, hide text or fake a line. In both
-// reports it could turn the direction of the text around.
+// reports it could turn the direction of the text around. Several spaces become one,
+// because they could push the rest to the start of the next line, and a long text is cut.
 func printableText(text string) string {
-	return strings.Map(func(char rune) rune {
+	visible := strings.Map(func(char rune) rune {
 		if unicode.IsPrint(char) {
 			return char
 		}
 		return unicode.ReplacementChar
 	}, text)
+	visible = strings.Join(strings.Fields(visible), " ")
+	if chars := []rune(visible); len(chars) > mmiTextLimit {
+		return string(chars[:mmiTextLimit]) + "..."
+	}
+	return visible
 }
 
 // listSome joins the first items that are not blank and says how many more there are.
@@ -263,7 +273,7 @@ func listSome(items []string) string {
 	var shown []string
 	more := 0
 	for _, item := range items {
-		switch text := strings.TrimSpace(printableText(item)); {
+		switch text := printableText(item); {
 		case text == "":
 		case len(shown) == mmiListLimit:
 			more++
@@ -294,8 +304,10 @@ func mmiRange(low, high float64) string {
 	return fmt.Sprintf("between %.1f and %.1f", low, high)
 }
 
-// mmiClass returns the name of a color class of the HTML report.
+// mmiClass returns the name of a color class of the HTML report. It goes by the score as it
+// is shown, with one decimal, so that 7.96 is not an 8.0 in the color of a 7.
 func mmiClass(score float64) string {
+	score, _ = strconv.ParseFloat(fmt.Sprintf("%.1f", score), 64)
 	switch {
 	case score >= mmiGoodMin:
 		return "ready"

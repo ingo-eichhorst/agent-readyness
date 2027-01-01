@@ -484,13 +484,14 @@ The MMI is an architecture score from 0 to 10 from 22 criteria. Carola Lilientha
 - **Not part of the composite.** The scorer, the recommendations and the golden files must not see it
 - **Never change the table, the weights or the sections** in `internal/mmi/score.go`: they are the published ones. It is a step table, so do not interpolate
 - **Most projects get a range.** There is a single value only if every criterion that applies has a score. A criterion that cannot be measured is `missing` and never 0
+- **Limits for large, long and complex units** (constants in `internal/mmi/analyze.go`) are the choice of ARS, where the book gives a range
 - **Limits of the index:** it was built for people and for systems in Java, C#, C++ and PHP. That it predicts how well agents work is not shown. Do not claim it in texts
 - **The model is not trusted.** The `architecture` block, file paths and names come from the scanned repository. Text for the terminal or HTML goes through `printableText` in `mmi_view.go`, and the template escapes it. Never use `template.HTML` for it
 - **Accepted cycles stay visible.** A score that leaves cycles out (`ignore_cycles`) says so next to the score
 - **One view for both reports.** Add content to `mmiView`, then to `terminal_mmi.go` and `templates/mmi.html`
 - Rules of the block that are easy to miss:
   - A path pattern starts with `/`. `[a-z]` and `**` inside a name are errors
-  - 1.2.1 is missing until every module that others use has an `interface`. The same goes for layers as soon as one has an `interface`
+  - 1.2.1 needs an `interface`. As soon as one module has one, it stays missing until every module that others use has one. The same goes for layers
   - `ignore_cycles` leaves a cycle out only if it covers all files of all its members
 - `testdata/architecture/agent-readyness.yml` is a model of this repository at `41f0368`. It gives 3.90 to 8.23
 

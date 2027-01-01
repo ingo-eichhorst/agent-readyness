@@ -378,7 +378,7 @@ Architecture (MMI): between 3.9 and 8.2, 40% of the weight measured
 
 ### Describe the intended architecture
 
-Put an `architecture` block into `.arsrc.yml` in the scanned folder, or into a file that you pass with `--config`. Every part is optional. Describe the architecture you want, not the one you find: layers that are derived from today's dependencies always get full points.
+Put an `architecture` block into `.arsrc.yml` in the scanned folder, or into a file that you pass with `--config`. Every part is optional. Describe the architecture you want, not the one you find: layers that are derived from today's dependencies always get full points for their order (2.1.1).
 
 ```yaml
 version: 1
@@ -412,14 +412,14 @@ architecture:
 **Path patterns**
 
 - A pattern starts with `/`, the scanned folder. `*` and `?` stay inside one name. `**` stands for any number of folders, so `/cmd/**` is everything in `cmd`.
-- Ranges such as `[a-z]` are not supported. Write `\[slug\]` for a folder called `[slug]`.
+- Ranges such as `[a-z]` are not supported. For a folder called `[slug]`, write `'/app/\[slug\]/**'` in single quotes: in double quotes, YAML does not accept the `\`.
 - `**` inside a name is not supported. Write `/a/**/*.py` and not `/a/**.py`.
 
 **Rules**
 
 - A mistake ends the scan with an error: an unknown key in the block, a file in two layers (or two modules, or two patterns), a block without a source file, an `interface` that matches none of its own files, or a name under `uses` that does not exist.
-- **Interfaces (1.2.1):** the criterion stays missing until every module that others use has an `interface`. Otherwise one tidy module would speak for all of them. Layers can have an `interface` too, and as soon as one has it, the same rule applies to them.
-- **Accepted cycles:** `ignore_cycles` leaves a cycle out only if the list covers all files of all its members. A cycle that reaches further counts in full. A Go type is a member with the file that declares it, a package with every file in its folder. The report says next to the score how many cycles are left out.
+- **Interfaces (1.2.1):** the criterion needs at least one `interface`. As soon as one module has it, 1.2.1 stays missing until every module that others use has one. Otherwise one tidy module would speak for all of them. Layers can have an `interface` too, and the same rule applies to them. If only the modules have interfaces, 1.2.1 is about modules only, and the other way round. The `interface` of a pattern counts in 3.2.
+- **Accepted cycles:** `ignore_cycles` leaves a cycle out only if the list covers all files of all its members. A cycle that reaches further counts in full. A Go type is a member with the file that declares it, a package with every file in its folder. The report says next to the score how many cycles are left out. One loop can count twice there, as a cycle of classes and as a cycle of packages.
 - **Review:** the book has two people answer together and then discuss the result in a larger group. The report shows who answered and when.
 
 <details>
@@ -452,6 +452,8 @@ architecture:
 
 The book leaves some definitions open. These are the choices of ARS:
 
+- **Large, long and complex (1.3):** the book measures a large class per file, from 1,000 lines on. For the others it gives a range: 40 to 50 executable lines for a method, 5 to 40 classes for a package, and a maximum complexity somewhere between 10 and 20. ARS takes the upper end and counts comments and blank lines too.
+- **Classes and packages per cycle (2.2.3, 2.2.4):** the largest cycle, not the average.
 - **Class:** in Go a named type with its methods, in Python and TypeScript a file. Cycles between free Go functions are therefore invisible.
 - **Package:** a folder.
 - **Relation:** a file that uses a file of another module, layer or pattern. Uses inside a block do not count.

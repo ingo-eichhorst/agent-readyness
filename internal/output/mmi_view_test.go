@@ -117,7 +117,7 @@ Architecture (MMI): between 3.9 and 8.2, 15% of the weight measured, 3 accepted 
   3 Pattern consistency (25%)                    missing
 
   Missing for a single value:
-    An interface for every module or layer that others use (interface)
+    Interfaces in .arsrc.yml: at least one, and one for every module or layer that others use
       1.2.1 Relations past an interface
           - a/x.go  uses b/y.go: module "b" has no interface
     Patterns in .arsrc.yml (architecture: patterns)
@@ -303,6 +303,21 @@ func TestMMI_ControlCharacters(t *testing.T) {
 	}
 }
 
+// TestPrintableText checks the limits that no single character breaks: many spaces could
+// push a fake line to the start of the next one, and a long name could flood the terminal.
+func TestPrintableText(t *testing.T) {
+	if got := printableText("Ada" + strings.Repeat(" ", 200) + "Architecture (MMI): 10"); got != "Ada Architecture (MMI): 10" {
+		t.Errorf("got %q", got)
+	}
+	exact := strings.Repeat("ä", mmiTextLimit)
+	if got := printableText(exact); got != exact {
+		t.Errorf("a text at the limit was changed to %d bytes", len(got))
+	}
+	if got := printableText(exact + "ä"); got != exact+"..." {
+		t.Errorf("a text over the limit has %d bytes", len(got))
+	}
+}
+
 func TestHTML_MMIEscaping(t *testing.T) {
 	const attack = `"><script>alert(1)</script><img src=x onerror='alert(1)'>`
 	page := pageWithMMI(t, hostileMMI(attack))
@@ -353,12 +368,21 @@ func TestMMI_Colors(t *testing.T) {
 	color.NoColor = false
 	defer func() { color.NoColor = before }()
 	for score, want := range map[float64]struct{ class, code string }{
-		10: {"ready", "\x1b[32m"}, 8: {"ready", "\x1b[32m"}, 7.99: {"assisted", "\x1b[33m"},
-		4: {"assisted", "\x1b[33m"}, 3.99: {"limited", "\x1b[31m"}, 0: {"limited", "\x1b[31m"},
+		10: {"ready", "\x1b[32m"}, 8: {"ready", "\x1b[32m"}, 7.9: {"assisted", "\x1b[33m"},
+		4: {"assisted", "\x1b[33m"}, 3.9: {"limited", "\x1b[31m"}, 0: {"limited", "\x1b[31m"},
+		7.96: {"ready", "\x1b[32m"}, 3.96: {"assisted", "\x1b[33m"}, // shown as 8.0 and 4.0
 	} {
 		class := mmiClass(score)
 		if class != want.class || !strings.HasPrefix(mmiColor(class).Sprint("x"), want.code) {
 			t.Errorf("%v has the class %q and prints %q, want %+v", score, class, mmiColor(class).Sprint("x"), want)
+		}
+	}
+
+	var out bytes.Buffer
+	RenderMMI(&out, mmiValueReport(nil), false)
+	for _, want := range []string{"\x1b[1;33m6.3 / 10\x1b[", "\x1b[32m10.0 / 10\x1b[", "\x1b[32m10\x1b["} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in %q", want, out.String())
 		}
 	}
 }

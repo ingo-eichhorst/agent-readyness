@@ -11,7 +11,7 @@ const (
 	needsModules    = "Modules in .arsrc.yml (architecture: modules)"
 	needsLayers     = "Layers in .arsrc.yml (architecture: layers)"
 	needsPatterns   = "Patterns in .arsrc.yml (architecture: patterns)"
-	needsInterfaces = "An interface for every module or layer that others use (interface)"
+	needsInterfaces = "Interfaces in .arsrc.yml: at least one, and one for every module or layer that others use"
 	needsReview     = "Answers of reviewers in .arsrc.yml (architecture: review)"
 	needsCode       = "The result of a code analysis that failed (see the warnings of the scan)"
 	needsApplicable = "A score for these sections (none of their criteria applies to this code)"

@@ -20,7 +20,7 @@
                     </tr>
                     {{range .Criteria}}
                     <tr{{if .Evidence}} class="mmi-has-evidence"{{end}}>
-                        <td>{{.ID}} {{.Name}}</td>
+                        <th scope="row">{{.ID}} {{.Name}}</th>
                         <td>{{.Value}}{{with .Count}}<br><span class="mmi-note">{{.}}</span>{{end}}</td>
                         <td class="score-cell{{with .Class}} score-{{.}}{{end}}">{{or .Points "–"}}</td>
                     </tr>

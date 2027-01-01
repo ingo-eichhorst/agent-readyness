@@ -109,6 +109,7 @@ Each reference entry in `internal/output/citations.go` follows this structure:
 
 **Category**
 - Use "C1" through "C7" to match metric categories
+- Use the constant `mmiCitations` for the Modularity Maturity Index
 - Citations appear in the References section of their category
 
 **Authors**

@@ -200,9 +200,10 @@ func TestC1_Complexity(t *testing.T) {
 1. Discovery  → internal/discovery/        (walk files, classify, respect .gitignore)
 2. Parse      → internal/parser/           (go/packages or Tree-sitter)
 3. Analyze    → internal/analyzer/         (parallel C1-C7 execution)
-4. Score      → internal/scoring/          (piecewise linear interpolation)
-5. Recommend  → internal/recommend/        (generate improvement suggestions)
-6. Output     → internal/output/           (terminal/JSON/HTML rendering)
+4. MMI        → internal/mmi/              (architecture score, not part of the composite)
+5. Score      → internal/scoring/          (piecewise linear interpolation)
+6. Recommend  → internal/recommend/        (generate improvement suggestions)
+7. Output     → internal/output/           (terminal/JSON/HTML rendering)
 ```
 
 ### Category Structure
@@ -431,11 +432,13 @@ Key files to know:
   internal/analyzer/{c1-c7}/            — Category analyzers
   internal/scoring/scorer.go            — Metric extraction
   internal/scoring/config.go            — Scoring thresholds
+  internal/mmi/                         — Modularity Maturity Index and the architecture block of .arsrc.yml
   internal/output/terminal.go           — Terminal rendering
   internal/output/html.go               — HTML generation
   internal/output/json.go               — JSON output
   internal/output/descriptions.go       — Metric descriptions
   internal/output/citations.go          — Research citations
+  internal/output/mmi_view.go           — What the terminal and the HTML report show of the MMI
   pkg/types/types.go                    — Core data structures
   testdata/                             — Test fixtures
 ```
@@ -448,11 +451,13 @@ Key files to know:
 - Colored output with ANSI codes
 - Category scores with sub-metrics
 - Recommendations ranked by impact
+- MMI only with an `architecture` block in `.arsrc.yml` or with `--verbose` (the same in HTML)
 
 **JSON (`--json`):**
 - Machine-readable structured output
 - Schema version field for compatibility
 - Zero-weight metrics filtered out (e.g., deprecated `overall_score`)
+- `mmi` object in every report
 
 **HTML (`--output-html`):**
 - Self-contained single file
@@ -473,6 +478,21 @@ Key files to know:
 - Some metrics have `Weight: 0.0` in scoring config (backward compatibility)
 - Renderers must filter: `if ss.Weight == 0.0 { continue }`
 - Example: C7's `overall_score` deprecated in favor of M1-M5
+
+### Modularity Maturity Index (MMI)
+The MMI is an architecture score from 0 to 10 from 22 criteria. Carola Lilienthal is the author of its criteria, weights and limits (see `internal/output/citations.go`). Users find the configuration and the criteria in `README.md`.
+- **Not part of the composite.** The scorer, the recommendations and the golden files must not see it
+- **Never change the table, the weights or the sections** in `internal/mmi/score.go`: they are the published ones. It is a step table, so do not interpolate
+- **Most projects get a range.** There is a single value only if every criterion that applies has a score. A criterion that cannot be measured is `missing` and never 0
+- **Limits of the index:** it was built for people and for systems in Java, C#, C++ and PHP. That it predicts how well agents work is not shown. Do not claim it in texts
+- **The model is not trusted.** The `architecture` block, file paths and names come from the scanned repository. Text for the terminal or HTML goes through `printableText` in `mmi_view.go`, and the template escapes it. Never use `template.HTML` for it
+- **Accepted cycles stay visible.** A score that leaves cycles out (`ignore_cycles`) says so next to the score
+- **One view for both reports.** Add content to `mmiView`, then to `terminal_mmi.go` and `templates/mmi.html`
+- Rules of the block that are easy to miss:
+  - A path pattern starts with `/`. `[a-z]` and `**` inside a name are errors
+  - 1.2.1 is missing until every module that others use has an `interface`. The same goes for layers as soon as one has an `interface`
+  - `ignore_cycles` leaves a cycle out only if it covers all files of all its members
+- `testdata/architecture/agent-readyness.yml` is a model of this repository at `41f0368`. It gives 3.90 to 8.23
 
 ### HTML Report Testing
 - Full repo scans are slow (>30s)

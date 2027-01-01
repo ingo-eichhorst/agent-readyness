@@ -17,6 +17,7 @@ package c3
 import (
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -67,18 +68,18 @@ func (pyImportExtractor) isTestFile(filePath string) bool {
 }
 
 // extractImports returns intra-project module targets from Python import AST nodes.
-func (pyImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromFile string, knownModules map[string]string) []string {
+func (pyImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
 	switch node.Kind() {
 	case "import_statement":
-		return pyExtractImportStatement(node, content, knownModules)
+		return pyExtractImportStatement(node, content, known)
 	case "import_from_statement":
-		return pyExtractImportFromStatement(node, content, fromFile, knownModules)
+		return pyExtractImportFromStatement(node, content, fromFile, known)
 	}
 	return nil
 }
 
 // pyExtractImportStatement extracts module names from "import foo" / "import foo.bar" nodes.
-func pyExtractImportStatement(node *tree_sitter.Node, content []byte, knownModules map[string]string) []string {
+func pyExtractImportStatement(node *tree_sitter.Node, content []byte, known moduleFiles) []string {
 	var targets []string
 	for i := uint(0); i < node.ChildCount(); i++ {
 		child := node.Child(i)
@@ -98,9 +99,7 @@ func pyExtractImportStatement(node *tree_sitter.Node, content []byte, knownModul
 			modName = shared.NodeText(child, content)
 		}
 		if modName != "" {
-			if _, ok := knownModules[modName]; ok {
-				targets = append(targets, modName)
-			}
+			targets = append(targets, pyKnownModule(modName, known)...)
 		}
 	}
 	return targets
@@ -109,7 +108,7 @@ func pyExtractImportStatement(node *tree_sitter.Node, content []byte, knownModul
 // pyExtractImportFromStatement extracts module names from "from foo import bar" nodes.
 // Each name is looked up on its own: in "from pkg import b, VERSION", b may be the
 // module pkg/b.py while VERSION is defined in pkg/__init__.py.
-func pyExtractImportFromStatement(node *tree_sitter.Node, content []byte, fromFile string, knownModules map[string]string) []string {
+func pyExtractImportFromStatement(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
 	modNode := node.ChildByFieldName("module_name")
 	if modNode == nil {
 		for i := uint(0); i < node.ChildCount(); i++ {
@@ -136,29 +135,36 @@ func pyExtractImportFromStatement(node *tree_sitter.Node, content []byte, fromFi
 	names := make(map[string]bool)
 	pyCollectNamesFromImport(node, content, names)
 	if len(names) == 0 { // from foo import *
-		return pyKnownModule(modName, knownModules)
+		return pyKnownModule(modName, known)
 	}
 	var targets []string
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		found := pyKnownModule(strings.TrimPrefix(modName+"."+name, "."), knownModules)
+		found := pyKnownModule(strings.TrimPrefix(modName+"."+name, "."), known)
 		if found == nil {
-			found = pyKnownModule(modName, knownModules)
+			found = pyKnownModule(modName, known)
 		}
 		targets = append(targets, found...)
 	}
 	return targets
 }
 
-// pyKnownModule returns the graph node of a module, or nil if the project has none.
+// pyKnownModule returns the file of a module, or nil if the project has none.
 // The empty name is the scanned root, which is a package if it holds an __init__.py.
-func pyKnownModule(modName string, knownModules map[string]string) []string {
+// Of pkg/__init__.py and pkg.py, Python imports the package.
+func pyKnownModule(modName string, known moduleFiles) []string {
 	if modName == "" {
 		modName = "__init__"
 	}
-	if _, ok := knownModules[modName]; !ok {
+	files := known[modName]
+	for _, file := range files {
+		if path.Base(file) == "__init__.py" {
+			return []string{file}
+		}
+	}
+	if len(files) == 0 {
 		return nil
 	}
-	return []string{modName}
+	return files[:1]
 }
 
 // pyFileToModule converts a file relative path to a Python module name.

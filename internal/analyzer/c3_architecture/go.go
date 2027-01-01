@@ -41,6 +41,7 @@ func (a *C3Analyzer) SetGoPackages(pkgs []*parser.ParsedPackage) {
 }
 
 // Analyze runs all 5 C3 sub-analyses and returns a combined AnalysisResult.
+// It also returns the code graph, which the MMI reads (see package mmi).
 func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.AnalysisResult, error) {
 	metrics := &arstypes.C3Metrics{}
 
@@ -48,8 +49,13 @@ func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.Anal
 		metrics = a.analyzeGoC3()
 	}
 
+	metrics.Graph = arstypes.NewCodeGraph()
+	complete := true
 	for _, target := range targets {
-		a.analyzeTarget(target, metrics)
+		complete = a.analyzeTarget(target, metrics) && complete
+	}
+	if !complete {
+		metrics.Graph = nil // a part of the code must not pass for the whole
 	}
 
 	return &arstypes.AnalysisResult{
@@ -60,39 +66,47 @@ func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.Anal
 }
 
 // analyzeTarget dispatches a single analysis target to the appropriate language handler.
-func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *arstypes.C3Metrics) {
+// It returns false if the files of the target could not be read.
+func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *arstypes.C3Metrics) bool {
+	if target.Language == arstypes.LangGo {
+		// The metrics for Go come from analyzeGoC3. Only the code graph needs the target.
+		addGoCode(metrics.Graph, filterSourcePackages(a.pkgs), target)
+		return true
+	}
 	if a.tsParser == nil {
-		return
+		return false
 	}
 
 	switch target.Language {
 	case arstypes.LangPython:
 		parsed, err := a.tsParser.ParseTargetFiles(target)
 		if err != nil {
-			return
+			return false
 		}
 		defer parser.CloseAll(parsed)
 		maxD, avgD := shared.AnalyzeDirectoryDepth(parsed, target.RootDir)
 		mergeTargetMetrics(metrics, pyBuildImportGraph(parsed), pyDetectDeadCode(parsed),
-			maxD, avgD, len(shared.FilterTreeSitterFiles(parsed, isTestFileByPath)))
+			maxD, avgD, shared.FilterTreeSitterFiles(parsed, isTestFileByPath))
 
 	case arstypes.LangTypeScript:
 		parsed, err := a.tsParser.ParseTargetFiles(target)
 		if err != nil {
-			return
+			return false
 		}
 		defer parser.CloseAll(parsed)
 		maxD, avgD := shared.AnalyzeDirectoryDepth(parsed, target.RootDir)
 		mergeTargetMetrics(metrics, tsBuildImportGraph(parsed, target.RootDir), tsDetectDeadCode(parsed),
-			maxD, avgD, len(shared.FilterTreeSitterFiles(parsed, tsIsTestFile)))
+			maxD, avgD, shared.FilterTreeSitterFiles(parsed, tsIsTestFile))
 	}
+	return true
 }
 
 // mergeTargetMetrics merges language-specific analysis results into the combined metrics.
-func mergeTargetMetrics(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, dead []arstypes.DeadExport, maxDepth int, avgDepth float64, srcFileCount int) {
+func mergeTargetMetrics(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, dead []arstypes.DeadExport, maxDepth int, avgDepth float64, srcFiles []*parser.ParsedTreeSitterFile) {
 	mergeDepthMetrics(metrics, maxDepth, avgDepth)
 	mergeCycleDeps(metrics, graph)
-	mergeFanoutMetrics(metrics, graph, srcFileCount)
+	mergeFanoutMetrics(metrics, graph, len(srcFiles))
+	addImportGraph(metrics.Graph, srcFiles, graph)
 	metrics.DeadExports = append(metrics.DeadExports, dead...)
 }
 

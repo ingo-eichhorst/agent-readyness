@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -64,9 +65,9 @@ func (e tsImportExtractor) isTestFile(filePath string) bool {
 	return tsIsTestFile(filepath.ToSlash(filePath))
 }
 
-// extractImports returns intra-project normalized paths imported by this AST node.
+// extractImports returns the intra-project files imported by this AST node.
 // An import that leads to no known file is third-party, or not TypeScript.
-func (e tsImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromFile string, knownModules map[string]string) []string {
+func (e tsImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
 	importPath := tsExtractModulePath(node, content)
 	if importPath == "" {
 		return nil
@@ -81,15 +82,42 @@ func (e tsImportExtractor) extractImports(node *tree_sitter.Node, content []byte
 	}
 
 	for _, candidate := range candidates {
+		isFolder := tsNamesFolder(importPath)
 		if candidate == "." { // the scanned root itself, so its index file
-			candidate = "index"
+			candidate, isFolder = "index", false
 		}
-		module := tsNormalizePath(candidate)
-		if _, ok := knownModules[module]; ok {
-			return []string{module}
+		if files := known[tsNormalizePath(candidate)]; len(files) > 0 {
+			return []string{tsChooseFile(files, candidate, isFolder)}
 		}
 	}
 	return nil
+}
+
+// tsNamesFolder reports whether an import can only mean the index file of a folder,
+// as in "..", "./lib/" and "../.".
+func tsNamesFolder(importPath string) bool {
+	last := importPath[strings.LastIndex(importPath, "/")+1:]
+	return last == "" || last == "." || last == ".."
+}
+
+// tsChooseFile returns the one of several files with the same normalized path that an
+// import means. Like TypeScript it prefers lib.ts to lib.tsx, and both to
+// lib/index.ts, unless the import names the folder or its index file.
+func tsChooseFile(files []string, candidate string, isFolder bool) string {
+	stem := candidate
+	for _, ext := range tsExtensions {
+		stem = strings.TrimSuffix(stem, ext)
+	}
+	names := []string{stem + "/index.ts", stem + "/index.tsx"}
+	if !isFolder {
+		names = append([]string{candidate, stem + ".ts", stem + ".tsx"}, names...)
+	}
+	for _, name := range names {
+		if slices.Contains(files, name) {
+			return name
+		}
+	}
+	return files[0]
 }
 
 // tsExtractModulePath extracts the module path from an import, a re-export
@@ -126,11 +154,14 @@ func tsExtractRequirePath(node *tree_sitter.Node, content []byte) string {
 	return ""
 }
 
+// tsExtensions are the endings that an import may leave out.
+var tsExtensions = []string{".ts", ".tsx", ".js", ".jsx"}
+
 // tsNormalizePath normalizes a TypeScript file path for import graph matching.
 // Strips .ts/.tsx/.js extensions and normalizes separators.
 func tsNormalizePath(p string) string {
 	p = strings.ReplaceAll(p, string(os.PathSeparator), "/")
-	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx"} {
+	for _, ext := range tsExtensions {
 		p = strings.TrimSuffix(p, ext)
 	}
 	// Handle index files

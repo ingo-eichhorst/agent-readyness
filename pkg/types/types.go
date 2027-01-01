@@ -143,10 +143,31 @@ type C3Metrics struct {
 	CircularDeps      [][]string    // groups of packages or files that depend on each other, members sorted
 	ImportComplexity  MetricSummary // avg relative path segments
 	DeadExports       []DeadExport  // unreferenced exported symbols
+	Graph             *CodeGraph    // nil if the files of a language could not be read
 }
 
 // IsCategoryMetrics marks C3Metrics as a CategoryMetrics implementation.
 func (*C3Metrics) IsCategoryMetrics() {}
+
+// CodeGraph says which files the code consists of and how they depend on each other.
+// It holds source files only: no tests, no generated files. All paths are relative to
+// the scanned root and use slashes. The lists are sorted; sort the keys before use.
+type CodeGraph struct {
+	Files     map[string]int      // file -> lines
+	FileDeps  map[string][]string // file -> files it uses
+	Classes   map[string]string   // Go only: named type -> file that declares it
+	ClassDeps map[string][]string // Go only: named type -> named types it uses
+}
+
+// NewCodeGraph returns an empty graph.
+func NewCodeGraph() *CodeGraph {
+	return &CodeGraph{
+		Files:     make(map[string]int),
+		FileDeps:  make(map[string][]string),
+		Classes:   make(map[string]string),
+		ClassDeps: make(map[string][]string),
+	}
+}
 
 // DeadExport represents an exported symbol not referenced within the module.
 type DeadExport struct {

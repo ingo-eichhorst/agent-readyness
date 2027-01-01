@@ -52,8 +52,8 @@ func TestTsBuildImportGraph(t *testing.T) {
 	graph := tsBuildImportGraph(parsed, testDir)
 
 	// utils.ts imports from ./index: "import { User } from './index'"
-	utilsKey := tsNormalizePath("src/utils.ts")
-	indexKey := tsNormalizePath("src/index.ts")
+	utilsKey := "src/utils.ts"
+	indexKey := "src/index.ts"
 
 	utilsImports := graph.Forward[utilsKey]
 	found := false
@@ -68,7 +68,7 @@ func TestTsBuildImportGraph(t *testing.T) {
 	}
 
 	// index.test.ts imports ./index too, but test files are not part of the graph.
-	testKey := tsNormalizePath("src/index.test.ts")
+	testKey := "src/index.test.ts"
 	if imports := graph.Forward[testKey]; len(imports) != 0 {
 		t.Errorf("Forward[%s] = %v, want no edges from a test file", testKey, imports)
 	}

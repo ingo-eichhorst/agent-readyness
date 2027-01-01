@@ -18,11 +18,9 @@ import (
 // project maps file names to their content.
 type project map[string]string
 
-// targets writes the project to disk and returns its files the way a scan sees them.
-// It goes through file discovery, which decides whether a file is read at all.
-func (p project) targets(t *testing.T) []*types.AnalysisTarget {
+// write creates the files of the project below root.
+func (p project) write(t *testing.T, root string) {
 	t.Helper()
-	root := t.TempDir()
 	for name, content := range p {
 		file := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -32,6 +30,14 @@ func (p project) targets(t *testing.T) []*types.AnalysisTarget {
 			t.Fatal(err)
 		}
 	}
+}
+
+// targets writes the project to disk and returns its files the way a scan sees them.
+// It goes through file discovery, which decides whether a file is read at all.
+func (p project) targets(t *testing.T) []*types.AnalysisTarget {
+	t.Helper()
+	root := t.TempDir()
+	p.write(t, root)
 	scan, err := discovery.NewWalker().Discover(root)
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
@@ -116,7 +122,7 @@ func TestC3_ImportGraphDefects(t *testing.T) {
 				"pkg/a.py":        "from .b import g\n",
 				"pkg/b.py":        "from .a import f\n",
 			},
-			[][]string{{"pkg.a", "pkg.b"}},
+			[][]string{{"pkg/a.py", "pkg/b.py"}},
 		},
 		{
 			"Python: from package import module",
@@ -125,7 +131,7 @@ func TestC3_ImportGraphDefects(t *testing.T) {
 				"pkg/a.py":        "from pkg import b\n",
 				"pkg/b.py":        "from pkg import a\n",
 			},
-			[][]string{{"pkg.a", "pkg.b"}},
+			[][]string{{"pkg/a.py", "pkg/b.py"}},
 		},
 		{
 			"TypeScript: export from",
@@ -133,7 +139,7 @@ func TestC3_ImportGraphDefects(t *testing.T) {
 				"a.ts": `export {g} from "./b"`,
 				"b.ts": `import {f} from "./a"`,
 			},
-			[][]string{{"a", "b"}},
+			[][]string{{"a.ts", "b.ts"}},
 		},
 		{
 			"TypeScript: paths in tsconfig.json",
@@ -142,7 +148,7 @@ func TestC3_ImportGraphDefects(t *testing.T) {
 				"src/a.ts":      `import {g} from "@/b"`,
 				"src/b.ts":      `import {f} from "@/a"`,
 			},
-			[][]string{{"src/a", "src/b"}},
+			[][]string{{"src/a.ts", "src/b.ts"}},
 		},
 		{
 			"two loops through three files are one group",
@@ -151,7 +157,7 @@ func TestC3_ImportGraphDefects(t *testing.T) {
 				"b.ts": `import "./c"`,
 				"c.ts": `import "./a"; import "./b"`,
 			},
-			[][]string{{"a", "b", "c"}},
+			[][]string{{"a.ts", "b.ts", "c.ts"}},
 		},
 		{
 			"TypeScript: cycle through a test file",
@@ -175,7 +181,7 @@ func TestC3_ImportGraphDefects(t *testing.T) {
 				"pkg/__init__.py": "from .a import f\n",
 				"pkg/a.py":        "from pkg import VERSION\n",
 			},
-			[][]string{{"pkg", "pkg.a"}},
+			[][]string{{"pkg/__init__.py", "pkg/a.py"}},
 		},
 	}
 
@@ -201,35 +207,35 @@ func TestPyBuildImportGraph_Resolution(t *testing.T) {
 				"pkg/sub/x.py": "from . import y\nfrom .. import top\n", "pkg/sub/y.py": "from ..sub.x import X\n",
 			},
 			map[string][]string{
-				"pkg.sub":   {"pkg.sub.x", "pkg.top"},
-				"pkg.sub.x": {"pkg.sub.y", "pkg.top"},
-				"pkg.sub.y": {"pkg.sub.x"},
+				"pkg/sub/__init__.py": {"pkg/sub/x.py", "pkg/top.py"},
+				"pkg/sub/x.py":        {"pkg/sub/y.py", "pkg/top.py"},
+				"pkg/sub/y.py":        {"pkg/sub/x.py"},
 			},
 		},
 		{
 			"each name is looked up on its own",
 			project{"pkg/__init__.py": "VERSION = 1\n", "pkg/b.py": "", "pkg/a.py": "from pkg import b as other, VERSION\n"},
-			map[string][]string{"pkg.a": {"pkg", "pkg.b"}},
+			map[string][]string{"pkg/a.py": {"pkg/__init__.py", "pkg/b.py"}},
 		},
 		{
 			"spaces around the dots",
 			project{"pkg/a.py": "from . b import f\nfrom pkg . c import g\n", "pkg/b.py": "", "pkg/c.py": ""},
-			map[string][]string{"pkg.a": {"pkg.b", "pkg.c"}},
+			map[string][]string{"pkg/a.py": {"pkg/b.py", "pkg/c.py"}},
 		},
 		{
 			"wildcard means the package",
 			project{"pkg/__init__.py": "", "pkg/b.py": "", "main.py": "from pkg import *\n"},
-			map[string][]string{"main": {"pkg"}},
+			map[string][]string{"main.py": {"pkg/__init__.py"}},
 		},
 		{
 			"package without __init__.py",
 			project{"pkg/b.py": "", "pkg/a.py": "from . import b\n"},
-			map[string][]string{"pkg.a": {"pkg.b"}},
+			map[string][]string{"pkg/a.py": {"pkg/b.py"}},
 		},
 		{
 			"the scanned root is a package",
 			project{"__init__.py": "from .a import f\n", "a.py": "from . import VERSION, b\n", "b.py": ""},
-			map[string][]string{"__init__": {"a"}, "a": {"__init__", "b"}},
+			map[string][]string{"__init__.py": {"a.py"}, "a.py": {"__init__.py", "b.py"}},
 		},
 		{
 			"an import that leaves the scanned root finds nothing",
@@ -239,7 +245,7 @@ func TestPyBuildImportGraph_Resolution(t *testing.T) {
 		{
 			"an import inside a function counts",
 			project{"a.py": "def f():\n    import b\n", "b.py": ""},
-			map[string][]string{"a": {"b"}},
+			map[string][]string{"a.py": {"b.py"}},
 		},
 		{
 			"third-party names find nothing",
@@ -269,12 +275,12 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"a.ts": "export * from './b'\nexport * as ns from './c'\nexport type {D} from './d'\nexport const own = 1\n",
 				"b.ts": "", "c.ts": "", "d.ts": "",
 			},
-			map[string][]string{"a": {"b", "c", "d"}},
+			map[string][]string{"a.ts": {"b.ts", "c.ts", "d.ts"}},
 		},
 		{
 			"a folder means its index file, also at the root",
 			project{"index.ts": "", "lib/index.ts": "import '..'\n", "a.ts": "import '.'\nimport './lib'\n"},
-			map[string][]string{"a": {"index", "lib"}, "lib": {"index"}},
+			map[string][]string{"a.ts": {"index.ts", "lib/index.ts"}, "lib/index.ts": {"index.ts"}},
 		},
 		{
 			"comments, trailing commas and slashes inside strings",
@@ -283,7 +289,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 					"    \"outDir\": \"a\\\"//b\",\n    \"paths\": {\"@/*\": [\"./src/*\",], /* \"x\" */},\n  },\n}\n",
 				"src/a.ts": "import '@/b'\n", "src/b.ts": "",
 			},
-			map[string][]string{"src/a": {"src/b"}},
+			map[string][]string{"src/a.ts": {"src/b.ts"}},
 		},
 		{
 			"exact names and the longest pattern win, targets are tried in order",
@@ -293,7 +299,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"a.ts":         "import '@lib'\nimport '@lib/one'\nimport '@lib/x/two'\nimport 'three'\nimport 'react'\n",
 				"lib/index.ts": "", "lib/one.ts": "", "lib/x/two.ts": "", "x/two.ts": "", "types/three.ts": "",
 			},
-			map[string][]string{"a": {"lib", "lib/one", "x/two", "types/three"}},
+			map[string][]string{"a.ts": {"lib/index.ts", "lib/one.ts", "x/two.ts", "types/three.ts"}},
 		},
 		{
 			"of two patterns that fit equally well the first in the file wins",
@@ -301,7 +307,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"tsconfig.json": `{"compilerOptions": {"paths": {"*.gen": ["./gen/*"], "*": ["./src/*"]}}}`,
 				"a.ts":          "import 'x.gen'\n", "gen/x.ts": "", "src/x.gen.ts": "",
 			},
-			map[string][]string{"a": {"gen/x"}},
+			map[string][]string{"a.ts": {"gen/x.ts"}},
 		},
 		{
 			"paths start at baseUrl, and baseUrl alone is enough",
@@ -309,7 +315,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"tsconfig.json": `{"compilerOptions": {"baseUrl": "./src", "paths": {"~/*": ["util/*"]}}}`,
 				"src/a.ts":      "import '~/b'\nimport 'util/c'\n", "src/util/b.ts": "", "src/util/c.ts": "",
 			},
-			map[string][]string{"src/a": {"src/util/b", "src/util/c"}},
+			map[string][]string{"src/a.ts": {"src/util/b.ts", "src/util/c.ts"}},
 		},
 		{
 			"baseUrl is not tried after a pattern matched",
@@ -326,7 +332,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"packages/app/tsconfig.json": `{"extends": "../../configs/base"}`,
 				"packages/app/src/a.ts":      "import '#core/b'\n", "packages/core/src/b.ts": "",
 			},
-			map[string][]string{"packages/app/src/a": {"packages/core/src/b"}},
+			map[string][]string{"packages/app/src/a.ts": {"packages/core/src/b.ts"}},
 		},
 		{
 			"extends: in a list the last entry wins, packages are skipped",
@@ -336,7 +342,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"tsconfig.json": `{"extends": ["./one.json", "./two.json", "@tsconfig/node22/tsconfig.json"]}`,
 				"a.ts":          "import '@/b'\n", "one/b.ts": "", "two/b.ts": "",
 			},
-			map[string][]string{"a": {"two/b"}},
+			map[string][]string{"a.ts": {"two/b.ts"}},
 		},
 		{
 			"extends: the name is tried as it is before .json is added",
@@ -345,7 +351,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"tsconfig.json": `{"extends": "./base.jsonc"}`,
 				"a.ts":          "import '@/b'\n", "src/b.ts": "",
 			},
-			map[string][]string{"a": {"src/b"}},
+			map[string][]string{"a.ts": {"src/b.ts"}},
 		},
 		{
 			"extends: an empty paths removes the inherited aliases, null keeps them",
@@ -355,7 +361,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"two/tsconfig.json": `{"extends": "../base.json", "compilerOptions": {"paths": null}}`,
 				"one/a.ts":          "import '@/b'\n", "two/a.ts": "import '@/b'\n", "src/b.ts": "",
 			},
-			map[string][]string{"two/a": {"src/b"}},
+			map[string][]string{"two/a.ts": {"src/b.ts"}},
 		},
 		{
 			"extends: configs that extend each other end",
@@ -364,7 +370,7 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"other.json":    `{"extends": "./tsconfig.json"}`,
 				"src/a.ts":      "import '@/b'\n", "src/b.ts": "",
 			},
-			map[string][]string{"src/a": {"src/b"}},
+			map[string][]string{"src/a.ts": {"src/b.ts"}},
 		},
 		{
 			"each package uses its nearest tsconfig.json",
@@ -375,12 +381,12 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"b.ts":              "", "one/src/b.ts": "", "one/src/a.ts": "import '@/b'\n",
 				"two/a.ts": "import '@/b'\n", "three/deep/a.ts": "import '@/b'\n",
 			},
-			map[string][]string{"one/src/a": {"one/src/b"}, "three/deep/a": {"b"}},
+			map[string][]string{"one/src/a.ts": {"one/src/b.ts"}, "three/deep/a.ts": {"b.ts"}},
 		},
 		{
 			"a broken tsconfig.json gives no aliases and no error",
 			project{"tsconfig.json": `{"compilerOptions": {"paths": "`, "a.ts": "import '@/b'\nimport './b'\n", "b.ts": ""},
-			map[string][]string{"a": {"b"}},
+			map[string][]string{"a.ts": {"b.ts"}},
 		},
 	}
 
@@ -408,7 +414,7 @@ func TestTSConfigs_LargeFile(t *testing.T) {
 
 	files := project{"tsconfig.json": config, "a.ts": imports, "b.ts": ""}
 	start := time.Now()
-	if got, want := files.imports(t), map[string][]string{"a": {"b"}}; !reflect.DeepEqual(got, want) {
+	if got, want := files.imports(t), map[string][]string{"a.ts": {"b.ts"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("imports = %v, want %v", got, want)
 	}
 	if elapsed := time.Since(start); elapsed > 3*time.Second {

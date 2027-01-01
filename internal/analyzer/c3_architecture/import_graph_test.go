@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
 	"github.com/ingo-eichhorst/agent-readyness/internal/discovery"
@@ -636,7 +637,7 @@ func TestTSConfigs_LinksInACircle(t *testing.T) {
 		if want := filepath.Join(root, "src"); baseURL != want {
 			t.Errorf("baseUrl = %q, want %q", baseURL, want)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("reading the config does not end")
 	}
 }

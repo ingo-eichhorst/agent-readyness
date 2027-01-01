@@ -56,8 +56,8 @@ func renderC3(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 		if circCount > 0 {
 			fmt.Fprintln(w)
 			bold.Fprintln(w, "  Circular dependencies:")
-			for i, cycle := range m.CircularDeps {
-				fmt.Fprintf(w, "    %d. %s\n", i+1, joinCycle(cycle))
+			for i, group := range m.CircularDeps {
+				fmt.Fprintf(w, "    %d. %s\n", i+1, formatCycleGroup(group))
 			}
 		}
 

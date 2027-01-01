@@ -7,6 +7,10 @@ import (
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
+// cycleMembersShown limits how many members of a cycle group the evidence names.
+// Groups can hold hundreds of files; the terminal lists them all with --verbose.
+const cycleMembersShown = 10
+
 // extractC3 extracts C3 (Architecture) metrics from an AnalysisResult and collects evidence.
 func extractC3(ar *types.AnalysisResult) (map[string]float64, map[string]bool, map[string][]types.EvidenceItem) {
 	return extractMetrics[types.C3Metrics, *types.C3Metrics](ar, "c3", func(m *types.C3Metrics) (map[string]float64, map[string][]types.EvidenceItem, []string) {
@@ -39,7 +43,8 @@ func c3ModuleFanoutEvidence(evidence map[string][]types.EvidenceItem, m *types.C
 	}}
 }
 
-// c3CircularDepsEvidence adds evidence for the first N circular dependency cycles.
+// c3CircularDepsEvidence adds evidence for the first N groups of modules that depend
+// on each other, which are the largest ones of a language.
 func c3CircularDepsEvidence(evidence map[string][]types.EvidenceItem, m *types.C3Metrics) {
 	if len(m.CircularDeps) == 0 {
 		return
@@ -47,19 +52,30 @@ func c3CircularDepsEvidence(evidence map[string][]types.EvidenceItem, m *types.C
 	limit := capLimit(len(m.CircularDeps), evidenceTopN)
 	items := make([]types.EvidenceItem, limit)
 	for i := 0; i < limit; i++ {
-		cycle := m.CircularDeps[i]
+		group := m.CircularDeps[i]
 		filePath := ""
-		if len(cycle) > 0 {
-			filePath = cycle[0]
+		if len(group) > 0 {
+			filePath = group[0]
 		}
 		items[i] = types.EvidenceItem{
 			FilePath:    filePath,
 			Line:        0,
-			Value:       float64(len(cycle)),
-			Description: fmt.Sprintf("cycle: %s", strings.Join(cycle, " -> ")),
+			Value:       float64(len(group)),
+			Description: describeCycleGroup(group),
 		}
 	}
 	evidence["circular_deps"] = items
+}
+
+// describeCycleGroup names the members of a group in the order given, without arrows:
+// the order is alphabetical and says nothing about who imports whom.
+func describeCycleGroup(group []string) string {
+	shown := capLimit(len(group), cycleMembersShown)
+	text := fmt.Sprintf("%d modules depend on each other: %s", len(group), strings.Join(group[:shown], ", "))
+	if more := len(group) - shown; more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
 }
 
 // c3ImportComplexityEvidence adds evidence for the worst import complexity.

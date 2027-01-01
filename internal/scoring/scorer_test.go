@@ -1582,3 +1582,23 @@ func TestC5Score_StalenessReducesScore(t *testing.T) {
 		t.Errorf("fresh C5 score = %v, want > 5.0", freshScore)
 	}
 }
+
+func TestDescribeCycleGroup(t *testing.T) {
+	members := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"}
+	tests := []struct {
+		name  string
+		group []string
+		want  string
+	}{
+		{"small group is listed in full", members[:2], "2 modules depend on each other: a, b"},
+		{"limit itself is listed in full", members[:10], "10 modules depend on each other: a, b, c, d, e, f, g, h, i, j"},
+		{"large group is cut", members, "12 modules depend on each other: a, b, c, d, e, f, g, h, i, j and 2 more"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := describeCycleGroup(tt.group); got != tt.want {
+				t.Errorf("describeCycleGroup() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

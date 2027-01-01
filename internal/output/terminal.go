@@ -358,12 +358,12 @@ func RenderRecommendations(w io.Writer, recs []recommend.Recommendation) {
 	}
 }
 
-// joinCycle formats a dependency cycle as "A -> B -> C -> A".
-func joinCycle(cycle []string) string {
-	if len(cycle) == 0 {
+// formatCycleGroup formats modules that depend on each other as "3 modules: A, B, C".
+func formatCycleGroup(group []string) string {
+	if len(group) == 0 {
 		return ""
 	}
-	return strings.Join(cycle, " -> ") + " -> " + cycle[0]
+	return fmt.Sprintf("%d modules: %s", len(group), strings.Join(group, ", "))
 }
 
 // RenderBadge prints the shields.io badge markdown to w.

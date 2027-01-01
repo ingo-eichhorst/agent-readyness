@@ -972,34 +972,34 @@ func TestTierColor(t *testing.T) {
 	}
 }
 
-func TestJoinCycle(t *testing.T) {
+func TestFormatCycleGroup(t *testing.T) {
 	tests := []struct {
 		name  string
-		cycle []string
+		group []string
 		want  string
 	}{
 		{
-			name:  "simple cycle",
-			cycle: []string{"A", "B", "C"},
-			want:  "A -> B -> C -> A",
+			name:  "three modules",
+			group: []string{"A", "B", "C"},
+			want:  "3 modules: A, B, C",
 		},
 		{
-			name:  "two node cycle",
-			cycle: []string{"pkg/a", "pkg/b"},
-			want:  "pkg/a -> pkg/b -> pkg/a",
+			name:  "two modules",
+			group: []string{"pkg/a", "pkg/b"},
+			want:  "2 modules: pkg/a, pkg/b",
 		},
 		{
-			name:  "empty cycle",
-			cycle: []string{},
+			name:  "empty group",
+			group: []string{},
 			want:  "",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := joinCycle(tt.cycle)
+			got := formatCycleGroup(tt.group)
 			if got != tt.want {
-				t.Errorf("joinCycle(%v) = %q, want %q", tt.cycle, got, tt.want)
+				t.Errorf("formatCycleGroup(%v) = %q, want %q", tt.group, got, tt.want)
 			}
 		})
 	}

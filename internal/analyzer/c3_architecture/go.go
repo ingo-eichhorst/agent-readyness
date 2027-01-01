@@ -2,6 +2,7 @@ package c3
 
 import (
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -420,12 +421,13 @@ func collectExportedSymbols(pkgs []*parser.ParsedPackage) []exportedSymbol {
 }
 
 // collectPackageExports extracts exported funcs and types from a single package scope.
+// The scope also knows what generated files declare; those exports are left out.
 func collectPackageExports(pkg *parser.ParsedPackage) []exportedSymbol {
 	var exports []exportedSymbol
 	scope := pkg.Types.Scope()
 	for _, name := range scope.Names() {
 		obj := scope.Lookup(name)
-		if !obj.Exported() {
+		if !obj.Exported() || !pkg.Declares(obj) {
 			continue
 		}
 		kind, skip := classifyExportedObject(obj, name)
@@ -470,6 +472,7 @@ func objectPosition(obj types.Object, pkg *parser.ParsedPackage) (string, int) {
 func buildCrossPackageRefs(pkgs []*parser.ParsedPackage) map[types.Object]bool {
 	crossPkgRef := make(map[types.Object]bool)
 	for _, pkg := range pkgs {
+		maps.Copy(crossPkgRef, pkg.UsedByGenerated)
 		if pkg.TypesInfo == nil {
 			continue
 		}
@@ -511,9 +514,9 @@ func detectModulePath(pkgs []*parser.ParsedPackage) string {
 		return ""
 	}
 
-	// Try to find go.mod by walking up from the first package's file
-	if len(pkgs[0].GoFiles) > 0 {
-		dir := filepath.Dir(pkgs[0].GoFiles[0])
+	// Try to find go.mod by walking up from the first source file
+	if goFile := shared.FirstGoFile(pkgs); goFile != "" {
+		dir := filepath.Dir(goFile)
 		for {
 			modFile := filepath.Join(dir, "go.mod")
 			data, err := readFile(modFile)

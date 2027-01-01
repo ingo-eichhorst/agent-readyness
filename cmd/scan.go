@@ -84,19 +84,26 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 
 		p := pipeline.New(cmd.OutOrStdout(), verbose, cfg, threshold, jsonOutput, onProgress)
 
+		// With --json, stdout carries the report and nothing else.
+		status := cmd.OutOrStdout()
+		if jsonOutput {
+			status = cmd.ErrOrStderr()
+		}
+		p.SetStatusWriter(status)
+
 		// Show CLI status and handle LLM feature enablement
 		cliStatus := p.GetCLIStatus()
 		if cliStatus.Available {
 			if noLLM {
 				p.DisableLLM()
-				fmt.Fprintf(cmd.OutOrStdout(), "LLM features disabled (--no-llm flag)\n")
+				fmt.Fprintf(status, "LLM features disabled (--no-llm flag)\n")
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "Claude CLI detected (%s) - LLM features enabled\n", cliStatus.Version)
+				fmt.Fprintf(status, "Claude CLI detected (%s) - LLM features enabled\n", cliStatus.Version)
 			}
 		} else {
-			fmt.Fprintf(cmd.OutOrStdout(), "Claude CLI not found - LLM features disabled\n")
+			fmt.Fprintf(status, "Claude CLI not found - LLM features disabled\n")
 			if verbose {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", cliStatus.InstallHint)
+				fmt.Fprintf(status, "  %s\n", cliStatus.InstallHint)
 			}
 		}
 
@@ -132,7 +139,7 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 
 		// Show HTML output path if generated
 		if outputHTML != "" {
-			fmt.Fprintf(cmd.OutOrStdout(), "\nHTML report generated: %s\n", outputHTML)
+			fmt.Fprintf(status, "\nHTML report generated: %s\n", outputHTML)
 		}
 
 		return nil

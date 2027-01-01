@@ -293,7 +293,10 @@ func pyCollectImportedNames(files []*parser.ParsedTreeSitterFile) map[string]boo
 }
 
 // pyCollectNamesFromImport extracts imported symbol names from a single import_from_statement.
+// The module and the plain names are all dotted_name nodes, so the module is told
+// apart by its field: in "from app.core import load", only load is an imported name.
 func pyCollectNamesFromImport(node *tree_sitter.Node, content []byte, names map[string]bool) {
+	module := node.ChildByFieldName("module_name")
 	for i := uint(0); i < node.ChildCount(); i++ {
 		child := node.Child(i)
 		if child == nil {
@@ -306,15 +309,10 @@ func pyCollectNamesFromImport(node *tree_sitter.Node, content []byte, names map[
 				names[shared.NodeText(nameNode, content)] = true
 			}
 		case "dotted_name":
-			// Module name, not an imported name
-		case "identifier":
-			parent := child.Parent()
-			if parent != nil && parent.Kind() == "import_from_statement" {
-				name := shared.NodeText(child, content)
-				if name != "import" && name != "from" && name != "as" {
-					names[name] = true
-				}
+			if module != nil && child.StartByte() == module.StartByte() {
+				continue
 			}
+			names[shared.NodeText(child, content)] = true
 		}
 	}
 }

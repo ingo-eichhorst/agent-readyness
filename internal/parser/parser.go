@@ -13,18 +13,20 @@ import (
 )
 
 // ParsedPackage holds all analysis-relevant data for a single Go package
-// loaded via go/packages.
+// loaded via go/packages. GoFiles, Syntax and Imports leave generated files out;
+// Types and TypesInfo cover the whole package.
 type ParsedPackage struct {
-	ID        string                        // Unique package identifier from go/packages
-	Name      string                        // Package name (e.g., "main", "parser")
-	PkgPath   string                        // Full import path
-	GoFiles   []string                      // .go source file paths
-	Syntax    []*ast.File                   // Parsed AST for each file
-	Fset      *token.FileSet                // Shared file set for position info
-	Types     *types.Package                // Type-checked package
-	TypesInfo *types.Info                   // Detailed type info (uses, defs, etc.)
-	Imports   map[string]*packages.Package  // Direct imports (path -> package)
-	ForTest   string                        // Non-empty if this is a test package
+	ID              string                       // Unique package identifier from go/packages
+	Name            string                       // Package name (e.g., "main", "parser")
+	PkgPath         string                       // Full import path
+	GoFiles         []string                     // .go source file paths
+	Syntax          []*ast.File                  // Parsed AST for each file
+	Fset            *token.FileSet               // Shared file set for position info
+	Types           *types.Package               // Type-checked package
+	TypesInfo       *types.Info                  // Detailed type info (uses, defs, etc.)
+	Imports         map[string]*packages.Package // Direct imports (path -> package)
+	ForTest         string                       // Non-empty if this is a test package
+	UsedByGenerated map[types.Object]bool        // Objects used by packages with only generated files
 }
 
 // GoPackagesParser loads Go packages from a module directory using go/packages.
@@ -32,6 +34,9 @@ type GoPackagesParser struct{}
 
 // Parse loads all packages in the given root directory using go/packages.Load.
 // It returns source packages and test packages separately identified via ForTest.
+// Files written by a program are left out: the main packages that "go test" builds,
+// and every file with the standard header (see gosource.IsGenerated). A package
+// with only generated files is not returned.
 // Packages with errors are skipped with a log warning.
 func (p *GoPackagesParser) Parse(rootDir string) ([]*ParsedPackage, error) {
 	cfg := createPackageConfig(rootDir)
@@ -62,18 +67,26 @@ func createPackageConfig(rootDir string) *packages.Config {
 // deduplicateAndConvertPackages converts and deduplicates loaded packages.
 func deduplicateAndConvertPackages(pkgs []*packages.Package) []*ParsedPackage {
 	seen := make(map[string]*ParsedPackage)
-	var result []*ParsedPackage
+	var result, generated []*ParsedPackage
 
 	for _, pkg := range pkgs {
-		if !isValidPackage(pkg) {
+		if !isValidPackage(pkg) || isTestMain(pkg) {
 			continue
 		}
 
 		parsed := convertToParsedPackage(pkg)
+		if !removeGeneratedFiles(parsed) {
+			generated = append(generated, parsed)
+			continue
+		}
 		addPackageToResult(parsed, &result, seen)
 	}
 
-	return result
+	for _, parsed := range generated {
+		recordGeneratedUses(parsed, seen)
+	}
+
+	return dropEmptied(result, generated)
 }
 
 // isValidPackage checks if a package has valid data or logs errors.

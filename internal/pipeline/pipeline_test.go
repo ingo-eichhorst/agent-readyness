@@ -2,10 +2,12 @@ package pipeline
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -553,6 +555,28 @@ func TestBuildNonGoTargets_ExcludesExcludedAndGenerated(t *testing.T) {
 	}
 }
 
+// Analyzers merge languages in the order they receive them, so that order has
+// to be the same on every run or the score is not.
+func TestBuildNonGoTargets_StableOrder(t *testing.T) {
+	scanResult := &types.ScanResult{Files: []types.DiscoveredFile{
+		{RelPath: "a.ts", Language: types.LangTypeScript, Class: types.ClassSource},
+		{RelPath: "a.py", Language: types.LangPython, Class: types.ClassSource},
+	}}
+
+	// Go starts a map range at a random place, so one run proves nothing.
+	const runs = 50
+	for i := 0; i < runs; i++ {
+		var got []types.Language
+		for _, target := range buildNonGoTargets(t.TempDir(), scanResult) {
+			got = append(got, target.Language)
+		}
+		want := []types.Language{types.LangPython, types.LangTypeScript}
+		if !slices.Equal(got, want) {
+			t.Fatalf("run %d: languages = %v, want %v", i, got, want)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // countFileLines
 // ---------------------------------------------------------------------------
@@ -881,4 +905,47 @@ func TestRun_ThresholdExceeded(t *testing.T) {
 type mockParsedPackage struct {
 	goFiles []string
 	forTest string
+}
+
+// With --json, stdout is the report and nothing else: a warning or a "HTML
+// report:" line in the same stream makes the output unparseable.
+func TestRun_JSONModeWritesOnlyJSON(t *testing.T) {
+	root, err := filepath.Abs("../../testdata/valid-go-project")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, status bytes.Buffer
+	p := New(&stdout, false, nil, 0, true, nil)
+	p.DisableLLM()
+	p.SetStatusWriter(&status)
+	p.analyzers = append(p.analyzers, &errorAnalyzer{})
+	p.SetHTMLOutput(filepath.Join(t.TempDir(), "report.html"), filepath.Join(t.TempDir(), "missing-baseline.json"))
+
+	if err := p.Run(root); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if !json.Valid(stdout.Bytes()) {
+		t.Errorf("stdout is not valid JSON:\n%.200s\n...\n%s", stdout.String(), lastLine(stdout.String()))
+	}
+	for _, want := range []string{"error-test analyzer error", "could not load baseline", "HTML report:"} {
+		if !strings.Contains(status.String(), want) {
+			t.Errorf("status output is missing %q, got:\n%s", want, status.String())
+		}
+	}
+}
+
+// Text mode keeps its messages where they were, on the report's writer.
+func TestStatusWriter_TextModeStaysOnStdout(t *testing.T) {
+	var stdout bytes.Buffer
+	p := New(&stdout, false, nil, 0, false, nil)
+	if p.statusWriter != io.Writer(&stdout) {
+		t.Error("text mode should send status messages to the main writer")
+	}
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return lines[len(lines)-1]
 }

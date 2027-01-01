@@ -10,6 +10,7 @@ import (
 
 	ignore "github.com/sabhiram/go-gitignore"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/gosource"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -178,7 +179,7 @@ func (wc *walkContext) checkExclusions(file *types.DiscoveredFile, relPath strin
 	}
 
 	if lang == types.LangGo {
-		generated, err := isGeneratedFile(file.Path)
+		generated, err := gosource.IsGenerated(file.Path)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: skipping %s: failed to check generated status: %v\n", relPath, err)
 			wc.result.SkippedCount++

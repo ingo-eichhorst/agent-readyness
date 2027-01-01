@@ -12,6 +12,8 @@
 package scoring
 
 import (
+	"math"
+
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -81,6 +83,7 @@ func Interpolate(breakpoints []Breakpoint, rawValue float64) float64 {
 func (s *Scorer) computeComposite(categories []types.CategoryScore) float64 {
 	totalWeight := 0.0
 	weightedSum := 0.0
+	highest := 0.0
 
 	for _, cat := range categories {
 		if cat.Score < 0 {
@@ -88,12 +91,14 @@ func (s *Scorer) computeComposite(categories []types.CategoryScore) float64 {
 		}
 		weightedSum += cat.Score * cat.Weight
 		totalWeight += cat.Weight
+		highest = math.Max(highest, cat.Score)
 	}
 
 	if totalWeight == 0 {
 		return 0
 	}
-	return weightedSum / totalWeight
+	// Rounding must not lift the average above its largest part (10.000000000000002).
+	return math.Min(weightedSum/totalWeight, highest)
 }
 
 // classifyTier returns the tier name for a given composite score.
@@ -114,6 +119,7 @@ func (s *Scorer) classifyTier(score float64) string {
 func CategoryScore(subScores []types.SubScore) float64 {
 	totalWeight := 0.0
 	weightedSum := 0.0
+	highest := 0.0
 
 	for _, ss := range subScores {
 		if !ss.Available {
@@ -121,12 +127,14 @@ func CategoryScore(subScores []types.SubScore) float64 {
 		}
 		weightedSum += ss.Score * ss.Weight
 		totalWeight += ss.Weight
+		highest = math.Max(highest, ss.Score)
 	}
 
 	if totalWeight == 0 {
 		return -1.0
 	}
-	return weightedSum / totalWeight
+	// Rounding must not lift the average above its largest part (10.000000000000002).
+	return math.Min(weightedSum/totalWeight, highest)
 }
 
 // Score computes scored results from raw analysis metrics.

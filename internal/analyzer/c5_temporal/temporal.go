@@ -3,8 +3,10 @@ package c5
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -22,6 +24,8 @@ import (
 const (
 	defaultAnalysisMonths     = 6
 	gitLogTimeout             = 25 * time.Second
+	gitHeadTimeout            = 5 * time.Second
+	gitPipeDelay              = time.Second
 	gitSHAMinLength           = 40
 	defaultChurnWindowDays    = 90
 	minCommitsForCoupling     = 5
@@ -42,11 +46,13 @@ const (
 type C5Analyzer struct {
 	now           func() time.Time // wall clock, replaced in tests
 	referenceDate time.Time        // stands in for today's date when set
+	logTimeout    time.Duration    // limit for reading the history, shorter in tests
+	headTimeout   time.Duration    // limit for reading the date of HEAD, shorter in tests
 }
 
 // NewC5Analyzer creates a C5Analyzer. No dependencies needed -- git-based analysis.
 func NewC5Analyzer() *C5Analyzer {
-	return &C5Analyzer{now: time.Now}
+	return &C5Analyzer{now: time.Now, logTimeout: gitLogTimeout, headTimeout: gitHeadTimeout}
 }
 
 // SetReferenceDate makes staleness count up to date instead of today, so that a
@@ -84,7 +90,7 @@ func (a *C5Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 		}, nil
 	}
 
-	metrics, err := analyzeGitHistory(rootDir, defaultAnalysisMonths, a.today())
+	metrics, warnings, err := a.analyzeGitHistory(rootDir, defaultAnalysisMonths)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +99,7 @@ func (a *C5Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 		Name:     "C5: Temporal Dynamics",
 		Category: "C5",
 		Metrics:  map[string]types.CategoryMetrics{"c5": metrics},
+		Warnings: warnings,
 	}, nil
 }
 
@@ -112,21 +119,30 @@ type fileChange struct {
 }
 
 // headCommitTime returns the timestamp of the HEAD commit in rootDir.
-// Falls back to today if git log fails (e.g., empty repo).
-func headCommitTime(rootDir string, today time.Time) time.Time {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+// Falls back to today if git log fails (e.g., empty repo) or needs longer than
+// limit. The second value is the warning about that, empty if all went well.
+func headCommitTime(rootDir string, today time.Time, limit time.Duration) (time.Time, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "log", "-1", "--format=%at")
 	cmd.Dir = rootDir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil {
-		return today
+	if err == nil {
+		var ts int64
+		if ts, err = strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); err == nil {
+			return time.Unix(ts, 0), ""
+		}
 	}
-	ts, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
-	if err != nil {
-		return today
+
+	cause := fmt.Sprintf("could not be read (%v)", withStderr(err, stderr.String()))
+	if ctx.Err() != nil {
+		cause = fmt.Sprintf("was not read within %g seconds", limit.Seconds())
 	}
-	return time.Unix(ts, 0)
+	return today, fmt.Sprintf("the date of the last commit %s. Today's date was used, so a repository "+
+		"without commits in the last %d months gets no C5 score instead of a lower one. %s",
+		cause, defaultAnalysisMonths, scoreCanDiffer)
 }
 
 // runGitLog executes git log and parses the output into commit structs.
@@ -137,14 +153,15 @@ func headCommitTime(rootDir string, today time.Time) time.Time {
 // - --no-merges: excludes merge commits to focus on authored changes
 //
 // Rename handling: Converts git's "{old => new}" notation to final path via resolveRenamePath.
-// Timeout: 25s context timeout with graceful degradation (returns partial results on timeout).
+// Incomplete history: if git log needs longer than limit, or fails after some commits, the
+// commits read until then are returned with a warning. The warning is empty otherwise.
 // Binary files: Skipped (git shows "-" for added/deleted counts).
 // Time reference: uses the HEAD commit date rather than wall-clock time so that analysis of
 // pinned/historical commits is stable regardless of when the benchmark runs.
-func runGitLog(rootDir string, months int, ref time.Time) ([]commitInfo, error) {
+func runGitLog(rootDir string, months int, ref time.Time, limit time.Duration) ([]commitInfo, string, error) {
 	sinceTime := ref.AddDate(0, -months, 0)
 	since := fmt.Sprintf("--since=%d", sinceTime.Unix())
-	ctx, cancel := context.WithTimeout(context.Background(), gitLogTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "git", "log",
@@ -155,29 +172,82 @@ func runGitLog(rootDir string, months int, ref time.Time) ([]commitInfo, error) 
 	)
 	cmd.Dir = rootDir
 
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("git log stdout pipe: %w", err)
+	commits, err := readCommits(cmd, cancel)
+	switch {
+	case err == nil:
+		return commits, "", nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return commits, cutOffWarning(limit, len(commits)), nil
+	case len(commits) == 0:
+		return nil, "", fmt.Errorf("git log: %w", err)
 	}
-
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("git log start: %w", err)
-	}
-
-	commits := parseGitLogOutput(bufio.NewScanner(stdout))
-
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil || len(commits) > 0 {
-			return commits, nil
-		}
-		return nil, fmt.Errorf("git log: %w", err)
-	}
-
-	return commits, nil
+	return commits, fmt.Sprintf("the git history was not read completely (git log: %v). "+
+		"Commits used: %d. The C5 score, and so the composite score, covers only these commits.",
+		err, len(commits)), nil
 }
 
-func parseGitLogOutput(scanner *bufio.Scanner) []commitInfo {
-	var commits []commitInfo
+// readCommits runs the git log command and parses its output. With an error come the
+// commits read until then, without the last one if that may be incomplete.
+// stop ends the command early.
+func readCommits(cmd *exec.Cmd, stop context.CancelFunc) ([]commitInfo, error) {
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	// A process that git started can hold the pipes open after git is gone: a fetch in
+	// a partial clone, or a shared ssh connection. Do not wait for it.
+	cmd.WaitDelay = gitPipeDelay
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
+	scanner := bufio.NewScanner(stdout)
+	commits, lastIsOpen := parseGitLogOutput(scanner)
+	err = scanner.Err()
+	if err != nil {
+		stop() // nobody reads on, so git would block until the limit
+	}
+	// ErrWaitDelay means that git succeeded and only stderr stayed open.
+	waitErr := cmd.Wait()
+	if err == nil && waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay) {
+		err = withStderr(waitErr, stderr.String())
+	}
+	if err != nil && lastIsOpen {
+		commits = commits[:len(commits)-1]
+	}
+	return commits, err
+}
+
+// scoreCanDiffer ends the warnings about a limit: a busy machine reads less.
+const scoreCanDiffer = "The C5 score, and so the composite score, can differ between runs."
+
+// cutOffWarning says that git log was stopped at the limit after the given number of commits.
+func cutOffWarning(limit time.Duration, commits int) string {
+	text := fmt.Sprintf("the git history was not read completely within %g seconds. Commits used: %d. ",
+		limit.Seconds(), commits)
+	if commits == 0 {
+		text += "C5 has no score in this run. "
+	}
+	return text + scoreCanDiffer
+}
+
+// withStderr adds the last line that git wrote to stderr, which names the reason.
+func withStderr(err error, stderr string) error {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	if last := lines[len(lines)-1]; last != "" {
+		return fmt.Errorf("%w: %s", err, last)
+	}
+	return err
+}
+
+// parseGitLogOutput reads commits until the output ends. lastIsOpen tells that no blank
+// line and no other commit came after the last one. If git log was stopped, that commit
+// can lack some of its files, and its last path can be cut short: git writes a large
+// commit in several parts.
+func parseGitLogOutput(scanner *bufio.Scanner) (commits []commitInfo, lastIsOpen bool) {
 	var current *commitInfo
 
 	for scanner.Scan() {
@@ -209,7 +279,7 @@ func parseGitLogOutput(scanner *bufio.Scanner) []commitInfo {
 	if current != nil {
 		commits = append(commits, *current)
 	}
-	return commits
+	return commits, current != nil
 }
 
 func parseCommitHeader(line string) *commitInfo {
@@ -277,15 +347,24 @@ func resolveRenamePath(path string) string {
 
 // analyzeGitHistory parses git log and computes all C5 metrics.
 // today only affects staleness; every other metric is relative to the HEAD commit.
-func analyzeGitHistory(rootDir string, months int, today time.Time) (*types.C5Metrics, error) {
-	ref := headCommitTime(rootDir, today)
-	commits, err := runGitLog(rootDir, months, ref)
+// The warnings say what could not be read, if the metrics rest on incomplete data.
+func (a *C5Analyzer) analyzeGitHistory(rootDir string, months int) (*types.C5Metrics, []string, error) {
+	today := a.today()
+	ref, headWarning := headCommitTime(rootDir, today, a.headTimeout)
+	commits, logWarning, err := runGitLog(rootDir, months, ref, a.logTimeout)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+
+	var warnings []string
+	for _, warning := range []string{headWarning, logWarning} {
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
 	}
 
 	if len(commits) == 0 {
-		return &types.C5Metrics{Available: false}, nil
+		return &types.C5Metrics{Available: false}, warnings, nil
 	}
 
 	churnRate := calcChurnRate(commits, defaultChurnWindowDays, ref)
@@ -318,7 +397,7 @@ func analyzeGitHistory(rootDir string, months int, today time.Time) (*types.C5Me
 		TotalCommits:         len(commits),
 		TimeWindowDays:       months * approxDaysPerMonth,
 		RepoStalenessMonths:  stalenessMonths,
-	}, nil
+	}, warnings, nil
 }
 
 // calcChurnRate computes average lines changed per commit within a time window.

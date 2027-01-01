@@ -1,0 +1,241 @@
+package c5
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
+)
+
+// Commands for the fake git.
+const (
+	stopHere = "exec sleep 60" // exec: the limit kills the sleep, not a shell around it
+	failHere = "echo 'warning: first line' >&2; echo 'fatal: unable to read 1234' >&2; exit 128"
+)
+
+// Output of the fake git. The commits lie in the time window of a scan today.
+var (
+	commitTime = time.Now().Add(-24 * time.Hour).Unix()
+	headDate   = fmt.Sprintf("echo %d", commitTime)
+	closed     = commitHeader("a") + "3\t1\tmain.go\n2\t0\tutil.go\n\n"
+	open       = commitHeader("b") + "5\t5\tmain.go\n7\t0\tsrc/hal" // stops inside src/half.go
+)
+
+// commitHeader returns the line that starts a commit. Its hash repeats the digit.
+func commitHeader(digit string) string {
+	return fmt.Sprintf("%s|dev@example.com|%d\n", strings.Repeat(digit, gitSHAMinLength), commitTime)
+}
+
+// fakeGit puts a git in front of the real one. It runs the shell commands in head when
+// it is asked for the date of HEAD. Asked for the history, it prints output and then
+// runs the commands in after. The returned directory looks like a repository.
+func fakeGit(t *testing.T, head, output, after string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake git is a shell script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "history"), []byte(output), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$2\" = -1 ]; then\n%s\nexit\nfi\ncat '%s/history'\n%s\n", head, bin, after)
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+// analyze returns the C5 metrics and the warnings of a scan.
+func analyze(t *testing.T, a *C5Analyzer, repo string) (*types.C5Metrics, []string) {
+	t.Helper()
+	result, err := a.Analyze(makeTarget(repo))
+	if err != nil {
+		t.Fatalf("Analyze returned error: %v", err)
+	}
+	return result.Metrics["c5"].(*types.C5Metrics), result.Warnings
+}
+
+// checkWarning fails unless there is exactly one warning and it has all the parts.
+func checkWarning(t *testing.T, warnings []string, parts ...string) {
+	t.Helper()
+	if len(warnings) != 1 {
+		t.Fatalf("got %d warnings, want 1: %q", len(warnings), warnings)
+	}
+	for _, part := range parts {
+		if !strings.Contains(warnings[0], part) {
+			t.Errorf("warning is missing %q, got: %s", part, warnings[0])
+		}
+	}
+}
+
+// checkOnlyClosedCommit fails if a file of the open commit was counted.
+func checkOnlyClosedCommit(t *testing.T, m *types.C5Metrics) {
+	t.Helper()
+	if m.TotalCommits != 1 {
+		t.Errorf("TotalCommits = %d, want 1", m.TotalCommits)
+	}
+	if m.ChurnRate != 6 {
+		t.Errorf("ChurnRate = %v, want 6 from the first commit alone", m.ChurnRate)
+	}
+	for _, hotspot := range m.TopHotspots {
+		if hotspot.Path != "main.go" && hotspot.Path != "util.go" {
+			t.Errorf("hotspot %q is no file of the first commit", hotspot.Path)
+		}
+	}
+}
+
+func TestC5Analyzer_HistoryCutOff(t *testing.T) {
+	repo := fakeGit(t, headDate, closed+open, stopHere)
+	a := NewC5Analyzer()
+
+	// On a busy machine the fake git can need longer than the limit just to start.
+	// Then nothing was read, and the scan is repeated with more time.
+	var m *types.C5Metrics
+	var warnings []string
+	for a.logTimeout = 250 * time.Millisecond; a.logTimeout < 30*time.Second; a.logTimeout *= 2 {
+		if m, warnings = analyze(t, a, repo); m.Available {
+			break
+		}
+	}
+
+	checkOnlyClosedCommit(t, m)
+	checkWarning(t, warnings,
+		fmt.Sprintf("git history was not read completely within %g seconds", a.logTimeout.Seconds()),
+		"Commits used: 1.",
+		"The C5 score, and so the composite score, can differ between runs")
+}
+
+func TestC5Analyzer_HistoryCutOffBeforeFirstCommit(t *testing.T) {
+	repo := fakeGit(t, headDate, "", stopHere)
+	a := NewC5Analyzer()
+	a.logTimeout = 50 * time.Millisecond
+
+	m, warnings := analyze(t, a, repo)
+	if m.Available {
+		t.Error("Available should be false without commits")
+	}
+	checkWarning(t, warnings, "within 0.05 seconds", "Commits used: 0. C5 has no score in this run.")
+}
+
+// In a partial clone git log starts git fetch. That process survives and keeps the
+// pipes open when the limit stops git log, but the scan must not wait for it.
+func TestC5Analyzer_HistoryCutOffWithSurvivingHelper(t *testing.T) {
+	const helperSeconds = 20
+	repo := fakeGit(t, headDate, "", fmt.Sprintf("sleep %d\n:", helperSeconds))
+	a := NewC5Analyzer()
+	a.logTimeout = 50 * time.Millisecond
+
+	start := time.Now()
+	_, warnings := analyze(t, a, repo)
+	if elapsed := time.Since(start); elapsed >= helperSeconds*time.Second {
+		t.Errorf("the scan took %v, it waited for the helper", elapsed)
+	}
+	checkWarning(t, warnings, "within 0.05 seconds")
+}
+
+func TestC5Analyzer_HistoryFailsAfterSomeCommits(t *testing.T) {
+	repo := fakeGit(t, headDate, closed+open, failHere)
+
+	m, warnings := analyze(t, NewC5Analyzer(), repo)
+	checkOnlyClosedCommit(t, m)
+	checkWarning(t, warnings,
+		"git history was not read completely",
+		"(git log: exit status 128: fatal: unable to read 1234)",
+		"Commits used: 1.")
+}
+
+// Without one complete commit there is nothing to score, so C5 reports an error.
+func TestC5Analyzer_HistoryFailsInFirstCommit(t *testing.T) {
+	repo := fakeGit(t, headDate, open, failHere)
+
+	_, err := NewC5Analyzer().Analyze(makeTarget(repo))
+	if err == nil || !strings.Contains(err.Error(), "fatal: unable to read 1234") {
+		t.Errorf("error = %v, want the reason from git", err)
+	}
+}
+
+// The parser gives up on a line that is too long, although git itself succeeds.
+func TestC5Analyzer_HistoryHasUnreadableLine(t *testing.T) {
+	longLine := "1\t1\t" + strings.Repeat("x", 1<<20) + "\n"
+	repo := fakeGit(t, headDate, closed+commitHeader("b")+longLine, "")
+
+	m, warnings := analyze(t, NewC5Analyzer(), repo)
+	checkOnlyClosedCommit(t, m)
+	checkWarning(t, warnings, "(git log: bufio.Scanner: token too long)", "Commits used: 1.")
+}
+
+func TestC5Analyzer_HeadDateFallback(t *testing.T) {
+	tests := []struct {
+		name  string
+		head  string
+		limit time.Duration
+		want  string
+	}{
+		{"too slow", stopHere, 50 * time.Millisecond, "was not read within 0.05 seconds"},
+		{"git fails", failHere, gitHeadTimeout, "could not be read (exit status 128: fatal: unable to read 1234)"},
+		{"no date", "echo soon", gitHeadTimeout, `could not be read (strconv.ParseInt: parsing "soon"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := fakeGit(t, tt.head, closed, "")
+			a := NewC5Analyzer()
+			a.headTimeout = tt.limit
+
+			m, warnings := analyze(t, a, repo)
+			if !m.Available {
+				t.Error("Available should be true, the history was read")
+			}
+			checkWarning(t, warnings,
+				"the date of the last commit "+tt.want,
+				"Today's date was used",
+				"The C5 score, and so the composite score, can differ between runs")
+		})
+	}
+}
+
+// A scan that reads everything keeps the last commit, which no blank line closes.
+func TestC5Analyzer_NoWarningInNormalScan(t *testing.T) {
+	t.Run("real git", func(t *testing.T) {
+		m, warnings := analyze(t, NewC5Analyzer(), initRepo(t, time.Now()))
+		if m.TotalCommits != 1 {
+			t.Errorf("TotalCommits = %d, want 1", m.TotalCommits)
+		}
+		if len(warnings) != 0 {
+			t.Errorf("got warnings %q, want none", warnings)
+		}
+	})
+	for name, after := range map[string]string{
+		"message on stderr":   "echo 'warning: harmless' >&2",
+		"helper holds stderr": "sleep 5 >/dev/null &",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := fakeGit(t, headDate, closed+commitHeader("b")+"5\t5\tmain.go\n", after)
+			m, warnings := analyze(t, NewC5Analyzer(), repo)
+			if m.TotalCommits != 2 {
+				t.Errorf("TotalCommits = %d, want 2", m.TotalCommits)
+			}
+			if len(warnings) != 0 {
+				t.Errorf("got warnings %q, want none", warnings)
+			}
+		})
+	}
+}
+
+// The limits that users get, and that the warnings name.
+func TestNewC5Analyzer_Limits(t *testing.T) {
+	a := NewC5Analyzer()
+	if a.logTimeout != 25*time.Second || a.headTimeout != 5*time.Second {
+		t.Errorf("limits = %v and %v, want 25s and 5s", a.logTimeout, a.headTimeout)
+	}
+}

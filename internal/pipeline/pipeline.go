@@ -304,6 +304,9 @@ func (p *pipeline) runAnalyzers(targets []*types.AnalysisTarget) {
 			fmt.Fprintf(p.statusWriter, "Warning: %s analyzer error: %v\n", a.Name(), errs[i])
 			continue
 		}
+		for _, warning := range results[i].Warnings {
+			fmt.Fprintf(p.statusWriter, "Warning: %s: %s\n", a.Name(), warning)
+		}
 		analysisResults = append(analysisResults, results[i])
 	}
 

@@ -26,13 +26,13 @@ var update = flag.Bool("update", false, "regenerate golden files")
 
 // BenchmarkRepo represents a single repo entry in benchmark.yaml.
 type BenchmarkRepo struct {
-	Name                string    `yaml:"name"`
-	Language            string    `yaml:"language"`
-	URL                 string    `yaml:"url"`
-	Commit              string    `yaml:"commit"`
-	Size                string    `yaml:"size"`
-	ExpectedQuality     string    `yaml:"expected_quality"`
-	ExpectedScoreRange  [2]float64 `yaml:"expected_score_range"`
+	Name               string     `yaml:"name"`
+	Language           string     `yaml:"language"`
+	URL                string     `yaml:"url"`
+	Commit             string     `yaml:"commit"`
+	Size               string     `yaml:"size"`
+	ExpectedQuality    string     `yaml:"expected_quality"`
+	ExpectedScoreRange [2]float64 `yaml:"expected_score_range"`
 }
 
 // BenchmarkConfig is the top-level structure of benchmark.yaml.
@@ -42,8 +42,8 @@ type BenchmarkConfig struct {
 
 // GoldenFile is the minimal, stable structure stored in golden files.
 type GoldenFile struct {
-	CompositeScore float64        `json:"composite_score"`
-	Tier           string         `json:"tier"`
+	CompositeScore float64          `json:"composite_score"`
+	Tier           string           `json:"tier"`
 	Categories     []GoldenCategory `json:"categories"`
 }
 
@@ -73,12 +73,12 @@ func TestBenchmarkRepos(t *testing.T) {
 
 	// Results table for summary
 	type result struct {
-		name    string
-		lang    string
-		score   float64
-		tier    string
-		pass    bool
-		errMsg  string
+		name   string
+		lang   string
+		score  float64
+		tier   string
+		pass   bool
+		errMsg string
 	}
 	total := len(cfg.Repos)
 	results := make([]result, total)

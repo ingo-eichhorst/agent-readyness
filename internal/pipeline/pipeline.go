@@ -42,15 +42,15 @@ type pipeline struct {
 	threshold    float64
 	jsonOutput   bool
 	onProgress   progressFunc
-	evaluator    *agent.Evaluator // CLI-based evaluator for LLM analysis
-	cliStatus    agent.CLIStatus  // cached CLI availability status
-	htmlOutput   string           // optional path for HTML report output
-	baselinePath string           // optional path to previous JSON for trend comparison
-	badgeOutput  bool             // generate shields.io badge markdown
-	debugC7      bool             // C7 debug mode enabled
-	debugWriter  io.Writer        // io.Discard (normal) or os.Stderr (debug)
+	evaluator    *agent.Evaluator    // CLI-based evaluator for LLM analysis
+	cliStatus    agent.CLIStatus     // cached CLI availability status
+	htmlOutput   string              // optional path for HTML report output
+	baselinePath string              // optional path to previous JSON for trend comparison
+	badgeOutput  bool                // generate shields.io badge markdown
+	debugC7      bool                // C7 debug mode enabled
+	debugWriter  io.Writer           // io.Discard (normal) or os.Stderr (debug)
 	debugDir     string              // directory for C7 response persistence and replay
-	langs        []types.Language   // detected project languages
+	langs        []types.Language    // detected project languages
 	repoMeta     *types.RepoMetadata // collected repository metadata
 }
 
@@ -98,11 +98,11 @@ func New(w io.Writer, verbose bool, cfg *scoring.ScoringConfig, threshold float6
 		verbose:      verbose,
 		writer:       w,
 		statusWriter: statusWriter,
-		threshold:   threshold,
-		jsonOutput:  jsonOutput,
-		onProgress:  onProgress,
-		debugWriter: io.Discard,
-		parser:      &parser.GoPackagesParser{},
+		threshold:    threshold,
+		jsonOutput:   jsonOutput,
+		onProgress:   onProgress,
+		debugWriter:  io.Discard,
+		parser:       &parser.GoPackagesParser{},
 		analyzers: []analyzerIface{
 			analyzer.NewC1Analyzer(tsParser),
 			c2Analyzer,

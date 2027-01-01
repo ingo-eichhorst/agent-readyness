@@ -188,7 +188,7 @@ func TestRun_ArchitectureSameBytesEveryRun(t *testing.T) {
 	const config = `
 architecture:
   layers:
-  - {name: ui, match: [/ui/**]}
+  - {name: ui, match: [/ui/**], interface: [/ui/page.py]}
   - {name: db, match: [/db/**], interface: [/db/row.*]}
   modules:
   - {name: rows, match: ["/**/row.*"]}
@@ -216,8 +216,9 @@ architecture:
 	}
 	for _, section := range mmi.Sections {
 		for _, criterion := range section.Criteria {
-			if criterion.ID == "2.1.1" && (criterion.Status != "measured" || criterion.Count != 4 || criterion.Of != 8) {
-				t.Errorf("2.1.1 = %+v, want 4 of 8 relations", criterion)
+			want, ok := map[string]int{"2.1.1": 4, "1.2.1": 3}[criterion.ID]
+			if ok && (criterion.Status != "measured" || criterion.Count != want || criterion.Of != 8) {
+				t.Errorf("%s = %+v, want %d of 8 relations", criterion.ID, criterion, want)
 			}
 		}
 	}

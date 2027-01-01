@@ -503,15 +503,19 @@ func calcCommitStability(commits []commitInfo) float64 {
 }
 
 // calcHotspotConcentration computes the percentage of total changes in the top 10% of files.
+// It is 0 when no line changed, also if files are listed: git reports 0 changed lines for
+// empty files, pure renames and mode changes. Nothing is concentrated then.
 func calcHotspotConcentration(commits []commitInfo) (float64, []types.FileChurn) {
 	fileChanges := make(map[string]int)
+	totalChanges := 0
 	for _, c := range commits {
 		for _, f := range c.Files {
 			fileChanges[f.Path] += f.Added + f.Deleted
+			totalChanges += f.Added + f.Deleted
 		}
 	}
 
-	if len(fileChanges) == 0 {
+	if totalChanges == 0 {
 		return 0, nil
 	}
 
@@ -520,10 +524,8 @@ func calcHotspotConcentration(commits []commitInfo) (float64, []types.FileChurn)
 		changes int
 	}
 	var sorted []fc
-	totalChanges := 0
 	for path, changes := range fileChanges {
 		sorted = append(sorted, fc{path, changes})
-		totalChanges += changes
 	}
 	slices.SortFunc(sorted, func(a, b fc) int {
 		return cmp.Or(cmp.Compare(b.changes, a.changes), cmp.Compare(a.path, b.path))

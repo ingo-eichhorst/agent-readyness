@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The staleness of a repository counts up to the start of the day (UTC), so its C5 score changes once a day and not with every scan
   - With `--no-llm` the first line no longer depends on whether the Claude CLI answers in time
   - One limit stays: if `git log` needs more than 25 seconds, C5 uses the commits read until then
+- A scan warns when C5 could not read the whole git history. Before, it used what it had read and did not say so. The warning goes to stderr with `--json`, and the JSON output does not change
+  - `git log` needed more than 25 seconds, or failed after some commits: the warning gives the number of commits used, and the reason of a failure. The last commit before the cut no longer counts, because some of its files can be missing
+  - The date of the last commit could not be read within 5 seconds, or at all, and today's date was used
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - `--json` no longer fails with "unsupported value: NaN" in these cases:
   - No commit in the analysed period changes a line, for example because all files are empty or the only commit is a rename or a mode change. `hotspot_concentration` is 0 then. The terminal showed "NaN%" and gave the metric the lowest score, so C5 rises for such a repository

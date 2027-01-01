@@ -11,7 +11,8 @@ import (
 func parsed(numstat ...string) []commitInfo {
 	header := strings.Repeat("a", gitSHAMinLength) + "|a@example.com|1700000000"
 	lines := append([]string{header}, numstat...)
-	return parseGitLogOutput(bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n"))))
+	commits, _ := parseGitLogOutput(bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n"))))
+	return commits
 }
 
 func TestHotspotConcentration(t *testing.T) {

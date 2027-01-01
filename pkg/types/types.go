@@ -82,6 +82,7 @@ type AnalysisResult struct {
 	Name     string                     // Name of the analysis (e.g., "complexity")
 	Category string                     // Category identifier (e.g., "C1", "C3", "C6")
 	Metrics  map[string]CategoryMetrics // Analysis metrics
+	Warnings []string                   // What the user must know about these metrics; not part of any report
 }
 
 // CategoryMetrics is a marker interface for category metric structs

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
 )
 
 // Limits for references and file patterns, for the same reason as those in tsconfig.go:
@@ -51,7 +53,7 @@ func (c *tsConfig) readProject(dir string, data []byte) {
 	if project.Files != nil {
 		c.files.files = []string{}
 		for _, name := range project.Files[:min(len(project.Files), maxTSGlobs)] {
-			c.files.files = append(c.files.files, filepath.ToSlash(resolveFrom(dir, name)))
+			c.files.files = append(c.files.files, filepath.ToSlash(shared.ResolveFrom(dir, name)))
 		}
 	}
 	if project.Include != nil {
@@ -61,7 +63,7 @@ func (c *tsConfig) readProject(dir string, data []byte) {
 		c.files.exclude = newTSGlobs(dir, project.Exclude, true)
 	}
 	for _, reference := range project.References[:min(len(project.References), maxTSReferences)] {
-		file := resolveFrom(dir, reference.Path)
+		file := shared.ResolveFrom(dir, reference.Path)
 		if !strings.HasSuffix(file, ".json") {
 			file = filepath.Join(file, "tsconfig.json")
 		}
@@ -107,7 +109,7 @@ func newTSGlobs(dir string, patterns []string, isExclude bool) []tsGlob {
 		isFolder := isExclude || last == "." || last == ".." || !strings.ContainsAny(last, ".*?")
 
 		// path.Match gives these two a meaning that they do not have here.
-		literal := strings.NewReplacer(`\`, `\\`, `[`, `\[`).Replace(filepath.ToSlash(resolveFrom(dir, pattern)))
+		literal := strings.NewReplacer(`\`, `\\`, `[`, `\[`).Replace(filepath.ToSlash(shared.ResolveFrom(dir, pattern)))
 		glob := tsGlob(strings.Split(literal, "/"))
 		if isFolder {
 			glob = append(glob, "**")

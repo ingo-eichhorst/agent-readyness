@@ -1,6 +1,9 @@
 package c2
 
 import (
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
 	"testing"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
@@ -274,5 +277,46 @@ func TestC2GoAnalyzer_OnlyTestPackages(t *testing.T) {
 	if metrics.NamingConsistency != 100 || metrics.NullSafety != 100 || metrics.TypeAnnotationCoverage != 100 {
 		t.Errorf("naming = %v, null safety = %v, type annotations = %v, want 100 each",
 			metrics.NamingConsistency, metrics.NullSafety, metrics.TypeAnnotationCoverage)
+	}
+}
+
+// TestAnalyzeAnyUsage checks which any and interface{} count as missing type safety.
+func TestAnalyzeAnyUsage(t *testing.T) {
+	tests := []struct {
+		name, code string
+		want       int
+	}{
+		{"constraint of a function", "func Keep[T any](v T) T { return v }", 0},
+		{"constraint in a list", "func Keys[K comparable, V any](m map[K]V) []K { return nil }", 0},
+		{"one constraint for several parameters", "func Pair[A, B any](a A, b B) {}", 0},
+		{"constraint of a struct and its method", "type Set[T any] struct{ items []T }\nfunc (s *Set[T]) Add(v T) {}", 0},
+		{"constraint of an interface", "type Mapper[K comparable, V any] interface{ Get(key K) V }", 0},
+		{"constraint of a type in a function", "func f() { type box[T any] struct{ value T } }", 0},
+		{"interface{} as a constraint", "func Keep[T interface{}](v T) T { return v }", 0},
+		{"any embedded in a constraint", "func Keep[T interface{ any; String() string }](v T) T { return v }", 0},
+		{"any in a union", "func Keep[T any | interface{} | int](v T) T { return v }", 0},
+		{"any in parentheses", "func Keep[T (any)](v T) T { return v }", 0},
+
+		{"parameter and result", "func f(v any) any { return v }", 2},
+		{"field", "type box struct{ value any; other interface{} }", 2},
+		{"method of an interface", "type store interface{ Get(key string) any }", 1},
+		{"variable, slice and map", "var a any\nvar b []any\nvar c map[string]interface{}", 3},
+		{"type argument", "type Set[T any] struct{}\nvar s Set[any]", 1},
+		{"parameter beside a constraint", "func f[T any](v T, rest ...any) {}", 1},
+		{"body of a generic function", "func f[T any](v T) { _ = any(v) }", 1},
+		{"slice of any in a constraint", "func f[S ~[]any](s S) {}", 1},
+		{"function with any in a constraint", "func f[F func(any) any](fn F) {}", 2},
+		{"method with any in a constraint", "func f[T interface{ Set(v any) }](t T) {}", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file, err := goparser.ParseFile(token.NewFileSet(), "a.go", "package a\n"+tt.code, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := analyzeAnyUsage([]*parser.ParsedPackage{{Syntax: []*ast.File{file}}}).anyRefs; got != tt.want {
+				t.Errorf("anyRefs = %d, want %d", got, tt.want)
+			}
+		})
 	}
 }

@@ -596,7 +596,7 @@ func TestTSConfigs_LargeFile(t *testing.T) {
 		entries = append(entries, fmt.Sprintf(`"p%05d/*":["x"]`, i))
 	}
 	config := `{"compilerOptions": {"paths": {"@/*": ["./*"], ` + strings.Join(entries, ",") + `}}}`
-	if len(config) > maxTSConfigBytes {
+	if len(config) > shared.MaxTSConfigBytes {
 		t.Fatalf("config has %d bytes, want it within the limit", len(config))
 	}
 	files := project{"tsconfig.json": config, "b.ts": ""}
@@ -613,9 +613,31 @@ func TestTSConfigs_LargeFile(t *testing.T) {
 		t.Errorf("allocated %d bytes for 1 import and %d for 501, want about the same", one, many)
 	}
 
-	files["tsconfig.json"] += strings.Repeat(" ", maxTSConfigBytes)
+	files["tsconfig.json"] += strings.Repeat(" ", shared.MaxTSConfigBytes)
 	if got := files.imports(t); len(got) != 0 {
 		t.Errorf("imports = %v, want no aliases from a file over the limit", got)
+	}
+}
+
+// TestTSConfigs_LinksInACircle reads a config that extends itself through two symlinks to
+// its own folder. Each step doubles the number of paths to the same file.
+func TestTSConfigs_LinksInACircle(t *testing.T) {
+	root := t.TempDir()
+	project{"tsconfig.json": `{"extends": ["./a/tsconfig.json", "./b/tsconfig.json"], "compilerOptions": {"baseUrl": "src"}}`}.write(t, root)
+	for _, link := range []string{"a", "b"} {
+		if err := os.Symlink(".", filepath.Join(root, link)); err != nil {
+			t.Skip(err)
+		}
+	}
+	found := make(chan string, 1)
+	go func() { found <- newTSConfigs(root).nearest(".").aliases.baseURL }()
+	select {
+	case baseURL := <-found:
+		if want := filepath.Join(root, "src"); baseURL != want {
+			t.Errorf("baseUrl = %q, want %q", baseURL, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("reading the config does not end")
 	}
 }
 

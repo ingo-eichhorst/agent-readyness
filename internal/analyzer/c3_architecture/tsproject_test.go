@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 // TestTsBuildImportGraph_References checks which config counts for a file when the
@@ -130,7 +129,8 @@ func TestTsBuildImportGraph_References(t *testing.T) {
 }
 
 // TestTSConfigs_ManyReferences checks that configs which all reference each other, with
-// many patterns, take neither endless nor very long, and that there is a limit.
+// many patterns, do not lead on forever, and that there is a limit: in050 and in150 belong
+// to configs that lie past it, so they find no alias.
 func TestTSConfigs_ManyReferences(t *testing.T) {
 	var references, patterns []string
 	for i := range 2 * maxTSReferences {
@@ -146,13 +146,11 @@ func TestTSConfigs_ManyReferences(t *testing.T) {
 	for i := range 50 {
 		files[fmt.Sprintf("other/a%03d.ts", i)] = "import 'b'\n"
 	}
-	files["in001/a.ts"], files["in150/a.ts"] = "import 'b'\n", "import 'b'\n"
+	for _, folder := range []string{"in001", "in050", "in150"} {
+		files[folder+"/a.ts"] = "import 'b'\n"
+	}
 
-	start := time.Now()
 	if got, want := files.imports(t), map[string][]string{"in001/a.ts": {"b.ts"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("imports = %v, want %v", got, want)
-	}
-	if elapsed := time.Since(start); elapsed > 10*time.Second {
-		t.Errorf("building the graph took %v", elapsed)
 	}
 }

@@ -5,9 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
 	"github.com/ingo-eichhorst/agent-readyness/internal/discovery"
@@ -105,6 +105,16 @@ func (p project) imports(t *testing.T) map[string][]string {
 		graph = tsBuildImportGraph(parsed, targets[0].RootDir)
 	}
 	return graph.Forward
+}
+
+// allocatedBy returns how many bytes work allocates. Unlike its time, this does not depend
+// on the machine or on what else runs there. No test in this package runs in parallel.
+func allocatedBy(work func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	work()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
 }
 
 // TestC3_ImportGraphDefects holds the table in section 4 of issue #94, row by row,
@@ -578,7 +588,8 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 }
 
 // TestTSConfigs_LargeFile checks that a config that is too large is left out, and that
-// a large one within the limit is read once and not again for every import.
+// a large one within the limit is read once and not again for every import: many imports
+// may not need much more memory than a single one.
 func TestTSConfigs_LargeFile(t *testing.T) {
 	entries := make([]string, 0, 50_000)
 	for i := range cap(entries) {
@@ -588,15 +599,18 @@ func TestTSConfigs_LargeFile(t *testing.T) {
 	if len(config) > maxTSConfigBytes {
 		t.Fatalf("config has %d bytes, want it within the limit", len(config))
 	}
-	imports := strings.Repeat("import 'third-party'\n", 500) + "import '@/b'\n"
-
-	files := project{"tsconfig.json": config, "a.ts": imports, "b.ts": ""}
-	start := time.Now()
-	if got, want := files.imports(t), map[string][]string{"a.ts": {"b.ts"}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("imports = %v, want %v", got, want)
+	files := project{"tsconfig.json": config, "b.ts": ""}
+	scan := func(thirdParty int) uint64 {
+		files["a.ts"] = strings.Repeat("import 'third-party'\n", thirdParty) + "import '@/b'\n"
+		return allocatedBy(func() {
+			if got, want := files.imports(t), map[string][]string{"a.ts": {"b.ts"}}; !reflect.DeepEqual(got, want) {
+				t.Errorf("imports = %v, want %v", got, want)
+			}
+		})
 	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
-		t.Errorf("building the graph took %v", elapsed)
+	one, many := scan(0), scan(500)
+	if many > 2*one {
+		t.Errorf("allocated %d bytes for 1 import and %d for 501, want about the same", one, many)
 	}
 
 	files["tsconfig.json"] += strings.Repeat(" ", maxTSConfigBytes)

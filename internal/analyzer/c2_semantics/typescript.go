@@ -93,9 +93,8 @@ func (a *c2TypeScriptAnalyzer) accumulateTSMetrics(sourceFiles []types.SourceFil
 
 func (acc *tsAccumulator) buildMetrics(rootDir string) *types.C2LanguageMetrics {
 	metrics := &types.C2LanguageMetrics{
-		// TypeScript naming consistency is not yet implemented.
-		// Mark as unavailable so it's excluded from the weighted average
-		// rather than penalizing TS repos with a default of 0.
+		// The naming consistency below does not count in the score, because more than
+		// half of the names it reports are fine (see tsNamingConsistency).
 		Unavailable: map[string]bool{
 			"naming_consistency": true,
 		},
@@ -357,6 +356,10 @@ func isTSCommonNumeric(value string) bool {
 // tsNamingConsistency checks TypeScript naming conventions:
 //   - Functions and methods: camelCase (lowercase first letter)
 //   - Classes, interfaces, and type aliases: PascalCase (uppercase first letter)
+//
+// It wrongly reports computed and quoted keys ([Symbol.iterator], "~validate"), private
+// methods (#run), names that start with $, and React components, which have to start with
+// an uppercase letter. In the benchmark repos that is 461 of 794 reported names (GH#77).
 //
 // Returns (consistent, total) counts.
 func tsNamingConsistency(root *tree_sitter.Node, content []byte) (int, int) {

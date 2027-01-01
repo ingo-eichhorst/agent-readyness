@@ -91,6 +91,9 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 			status = cmd.ErrOrStderr()
 		}
 		p.SetStatusWriter(status)
+		if projectCfg != nil {
+			p.SetArchitecture(projectCfg.Architecture)
+		}
 
 		// Show CLI status and handle LLM feature enablement
 		if noLLM {

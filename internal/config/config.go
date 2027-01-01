@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/mmi"
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
 )
 
@@ -19,6 +20,10 @@ type ProjectConfig struct {
 	Scoring   scoringOverrides           `yaml:"scoring"`
 	Languages []string                   `yaml:"languages"`
 	Metrics   map[string]metricOverrides `yaml:"metrics"`
+
+	// Architecture is the intended architecture from the `architecture` block. It is nil
+	// if there is none. Package mmi reads the block, see LoadProjectConfig.
+	Architecture *mmi.Model `yaml:"-"`
 }
 
 // scoringOverrides contains weight and threshold overrides.
@@ -62,12 +67,17 @@ func LoadProjectConfig(dir string, explicitPath string) (*ProjectConfig, error) 
 	}
 
 	cfg := &ProjectConfig{}
-	// Use strict decoding to reject unknown fields
+	// Unknown keys are ignored here, so that no existing file stops working.
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse project config %s: %w", configPath, err)
 	}
 
 	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid project config %s: %w", configPath, err)
+	}
+
+	// Unknown keys in the `architecture` block are an error.
+	if cfg.Architecture, err = mmi.ReadModel(data); err != nil {
 		return nil, fmt.Errorf("invalid project config %s: %w", configPath, err)
 	}
 

@@ -1,0 +1,91 @@
+# The source files of this repository at 41f0368 as the code graph of C3 has them.
+# Each row: lines, path, and the rows of the files it uses, counted from 1.
+676 benchmark/report/main.go
+7 cmd/ars/main.go 3
+37 cmd/root.go 87 89
+200 cmd/scan.go 3 5 47 73 74 76
+104 internal/agent/cli.go
+143 internal/agent/evaluator.go
+140 internal/agent/executor.go 21
+60 internal/agent/executor_adapter.go 7 15 21
+106 internal/agent/metrics/execute.go 15
+298 internal/agent/metrics/m1_consistency.go 15 17 88
+203 internal/agent/metrics/m2_comprehension.go 9 15 17 88
+199 internal/agent/metrics/m3_navigation.go 9 15 17 88
+283 internal/agent/metrics/m4_identifiers.go 9 15 17 88
+230 internal/agent/metrics/m5_documentation.go 9 15 17 88
+111 internal/agent/metrics/metric.go 10 11 12 13 14 88
+31 internal/agent/metrics/registry.go 15
+67 internal/agent/metrics/scoring.go 15
+121 internal/agent/prompts.go
+121 internal/agent/scorer.go 6 21
+71 internal/agent/tasks.go 21
+47 internal/agent/types.go
+75 internal/analyzer/analyzer.go 24 29 32 36 37 38 41 71
+302 internal/analyzer/c1_code_quality/dup_detect.go 24 46 71 88
+664 internal/analyzer/c1_code_quality/go.go 23 25 26 46 70 71 88
+193 internal/analyzer/c1_code_quality/python.go 23 46 71 88
+221 internal/analyzer/c1_code_quality/typescript.go 23 46 71 88
+421 internal/analyzer/c2_semantics/go.go 70 88
+370 internal/analyzer/c2_semantics/python.go 46 71 88
+185 internal/analyzer/c2_semantics/semantics.go 27 28 30 70 71 88
+430 internal/analyzer/c2_semantics/typescript.go 46 71 88
+49 internal/analyzer/c3_architecture/dead_code.go 71 88
+553 internal/analyzer/c3_architecture/go.go 34 35 46 69 70 71 88
+66 internal/analyzer/c3_architecture/import_graph.go 34 46 71
+330 internal/analyzer/c3_architecture/python.go 31 33 46 71 88
+380 internal/analyzer/c3_architecture/typescript.go 31 33 46 71 88
+1011 internal/analyzer/c4_documentation/documentation.go 6 18 71 88
+579 internal/analyzer/c5_temporal/temporal.go 88
+649 internal/analyzer/c6_testing/go.go 39 40 70 71 88
+206 internal/analyzer/c6_testing/python.go 38 46 71 88
+315 internal/analyzer/c6_testing/typescript.go 38 46 71 88
+304 internal/analyzer/c7_agent/agent.go 6 7 15 16 42 43 44 45 88
+152 internal/analyzer/c7_agent/parallel.go 8 15 16 43 88
+286 internal/analyzer/c7_agent/progress.go
+154 internal/analyzer/c7_agent/replay.go 15
+62 internal/analyzer/c7_agent/workspace.go
+179 internal/analyzer/shared/shared.go 70 71
+109 internal/config/config.go 76
+46 internal/discovery/classifier.go 88
+308 internal/discovery/walker.go 48 50 88
+24 internal/gosource/generated.go
+131 internal/metadata/collector.go 86 88
+72 internal/output/badge.go 87
+117 internal/output/charts.go 87
+595 internal/output/citations.go
+1238 internal/output/descriptions.go
+528 internal/output/html.go 52 53 54 55 58 59 68 75 76 87 88 89
+193 internal/output/json.go 52 75 86 87
+270 internal/output/prompt.go 55 56 76 87
+393 internal/output/terminal.go 52 60 61 62 63 64 65 66 75 87 88
+130 internal/output/terminal_c1.go 59 88
+72 internal/output/terminal_c2.go 59 88
+72 internal/output/terminal_c3.go 59 88
+124 internal/output/terminal_c4.go 59 88
+111 internal/output/terminal_c5.go 59 88
+67 internal/output/terminal_c6.go 59 88
+224 internal/output/terminal_c7.go 59 88
+64 internal/output/terminal_metadata.go 86 88
+187 internal/output/trace.go 56 76 87 88
+138 internal/parser/generated.go 50 70
+135 internal/parser/parser.go 69
+168 internal/parser/treesitter.go 88
+28 internal/pipeline/interfaces.go 70 88
+511 internal/pipeline/pipeline.go 5 6 22 36 41 49 51 56 57 59 66 67 70 71 72 74 75 76 85 86 87 88
+107 internal/pipeline/progress.go
+378 internal/recommend/recommend.go 76 85 87
+814 internal/scoring/config.go
+140 internal/scoring/extract_c1.go 84 85 87 88
+40 internal/scoring/extract_c2.go 84 87 88
+95 internal/scoring/extract_c3.go 81 84 85 87 88
+41 internal/scoring/extract_c4.go 84 87 88
+149 internal/scoring/extract_c5.go 76 84 85 87 88
+105 internal/scoring/extract_c6.go 81 84 85 87 88
+46 internal/scoring/extract_c7.go 84 87 88
+70 internal/scoring/extract_shared.go 81 85 87 88
+267 internal/scoring/scorer.go 76 77 78 79 80 81 82 83 87 88
+15 pkg/types/metadata.go 88
+47 pkg/types/scoring.go
+358 pkg/types/types.go
+7 pkg/version/version.go

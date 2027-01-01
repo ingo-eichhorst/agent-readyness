@@ -24,18 +24,39 @@ const (
 
 const percent = 100
 
-// Analyze measures the criteria that need nothing but the code and evaluates the index.
-// It reads the functions found by C1 and the code graph built by C3, so it runs after
-// the analyzers. Criteria it cannot measure are reported as missing.
-func Analyze(rootDir string, results []*types.AnalysisResult) *types.MMIReport {
-	measured := make(map[string]types.MMICriterion)
+// Analyze measures the criteria, adds the answers of the reviewers and evaluates the
+// index. It reads the functions found by C1 and the code graph built by C3, so it runs
+// after the analyzers. Without a model it measures what needs nothing but the code.
+// Criteria it cannot measure are reported as missing. It fails if the model does not fit
+// the files, see Model.Check.
+func Analyze(rootDir string, results []*types.AnalysisResult, model *Model) (*types.MMIReport, error) {
+	if model == nil {
+		model = &Model{}
+	}
+	known := make(map[string]types.MMICriterion)
+	ignored := &types.MMIIgnoredCycles{Patterns: model.ignoreCycles}
 	if c3, ok := findMetrics[*types.C3Metrics](results, "c3"); ok && c3.Graph != nil {
-		measureGraph(measured, c3.Graph)
+		placed, err := model.place(slices.Collect(maps.Keys(c3.Graph.Files)))
+		if err != nil {
+			return nil, err
+		}
+		measureModel(known, c3.Graph, placed)
+		measureSizes(known, c3.Graph)
+		measureCycles(known, c3.Graph, placed, ignored)
 		if c1, ok := findMetrics[*types.C1Metrics](results, "c1"); ok {
-			measureFunctions(measured, relativeFunctions(rootDir, c1.Functions), c3.Graph)
+			measureFunctions(known, relativeFunctions(rootDir, c1.Functions), c3.Graph)
 		}
 	}
-	return buildReport(measured)
+	for id, answer := range model.answers {
+		known[id] = types.MMICriterion{Status: types.MMIReviewed, Score: Rating[answer]}
+	}
+
+	report := buildReport(known)
+	report.Review = model.review
+	if len(model.ignoreCycles) > 0 {
+		report.IgnoredCycles = ignored
+	}
+	return report, nil
 }
 
 // findMetrics returns the metrics that an analyzer stored under key. They are missing
@@ -109,15 +130,15 @@ func measureFunctions(measured map[string]types.MMICriterion, functions []types.
 		}))
 }
 
-// measureGraph rates the sizes (1.3.1 and 1.3.3) and the cycles (2.2) in the code graph.
-func measureGraph(measured map[string]types.MMICriterion, graph *types.CodeGraph) {
+// measureSizes rates the sizes of classes and packages (1.3.1 and 1.3.3).
+func measureSizes(measured map[string]types.MMICriterion, graph *types.CodeGraph) {
 	largeLines, largeFiles := 0, above(graph.Files, maxClassLines)
 	for _, file := range largeFiles {
 		largeLines += graph.Files[file]
 	}
 	measured["1.3.1"] = share("1.3.1", largeLines, totalLines(graph), sizeEvidence(largeFiles, graph.Files, "%d lines"))
 
-	classes, classDeps := classGraph(graph)
+	classes, _ := classGraph(graph)
 	classesPerPackage := make(map[string]int)
 	for _, file := range classes {
 		classesPerPackage[path.Dir(file)]++
@@ -127,15 +148,29 @@ func measureGraph(measured map[string]types.MMICriterion, graph *types.CodeGraph
 		crowded += classesPerPackage[folder]
 	}
 	measured["1.3.3"] = share("1.3.3", crowded, len(classes), sizeEvidence(largePackages, classesPerPackage, "%d classes"))
+}
 
-	classCycles := shared.Cycles(slices.Collect(maps.Keys(classes)), classDeps)
+// measureCycles rates the cycles (2.2). Those on the ignore_cycles list go to ignored.
+func measureCycles(measured map[string]types.MMICriterion, graph *types.CodeGraph, placed placements, ignored *types.MMIIgnoredCycles) {
+	classes, classDeps := classGraph(graph)
+	classCycles, accepted := placed.splitCycles(shared.Cycles(slices.Collect(maps.Keys(classes)), classDeps),
+		func(class string) []string { return []string{classes[class]} })
 	measured["2.2.1"] = share("2.2.1", members(classCycles), len(classes), cycleEvidence(classCycles, "classes", classes))
 	measured["2.2.3"] = largestCycle("2.2.3", classCycles, len(classes), classes)
+	ignored.Classes = len(accepted)
+	ignored.Evidence = cycleEvidence(accepted, "classes", classes)
 
 	packages, packageDeps := packageGraph(graph)
-	packageCycles := shared.Cycles(slices.Collect(maps.Keys(packages)), packageDeps)
+	filesIn := make(map[string][]string)
+	for file := range graph.Files {
+		filesIn[path.Dir(file)] = append(filesIn[path.Dir(file)], file)
+	}
+	packageCycles, accepted := placed.splitCycles(shared.Cycles(slices.Collect(maps.Keys(packages)), packageDeps),
+		func(folder string) []string { return filesIn[folder] })
 	measured["2.2.2"] = share("2.2.2", members(packageCycles), len(packages), cycleEvidence(packageCycles, "packages", packages))
 	measured["2.2.4"] = largestCycle("2.2.4", packageCycles, len(packages), packages)
+	ignored.Packages = len(accepted)
+	ignored.Evidence = append(ignored.Evidence, cycleEvidence(accepted, "packages", packages)...)
 }
 
 // classGraph returns the classes, each with the file that holds it, and what they use.

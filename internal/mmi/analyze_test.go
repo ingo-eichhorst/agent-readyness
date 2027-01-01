@@ -12,7 +12,17 @@ import (
 // analyzeGraph runs Analyze the way the pipeline does and returns the criteria by ID.
 func analyzeGraph(t *testing.T, graph *types.CodeGraph, functions ...types.FunctionMetric) map[string]types.MMICriterion {
 	t.Helper()
-	return criteria(t, Analyze("/repo", analyzed(graph, functions...)))
+	return criteria(t, analyzeModel(t, nil, analyzed(graph, functions...)))
+}
+
+// analyzeModel runs Analyze with a model and fails if the model does not fit the files.
+func analyzeModel(t *testing.T, model *Model, results []*types.AnalysisResult) *types.MMIReport {
+	t.Helper()
+	report, err := Analyze("/repo", results, model)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	return report
 }
 
 // analyzed returns the results of C1 and C3.
@@ -222,7 +232,7 @@ func TestAnalyze_ShareOfNothing(t *testing.T) {
 	if got := notApplicable(types.NewCodeGraph()); !slices.Equal(got, want) {
 		t.Errorf("no files: %v, want %v", got, want)
 	}
-	if report := Analyze("/repo", analyzed(types.NewCodeGraph())); report.WeightCovered != 0 || report.Low != 0 || report.High != maxScore {
+	if report := analyzeModel(t, nil, analyzed(types.NewCodeGraph())); report.WeightCovered != 0 || report.Low != 0 || report.High != maxScore {
 		t.Errorf("no files: %v to %v with %v covered, want 0 to 10 with 0", report.Low, report.High, report.WeightCovered)
 	}
 }
@@ -248,7 +258,7 @@ func TestAnalyze_Missing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			report := Analyze("/repo", tt.results)
+			report := analyzeModel(t, nil, tt.results)
 			var measured []string
 			for id, criterion := range criteria(t, report) {
 				if criterion.Status == types.MMIMeasured {

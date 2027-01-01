@@ -9,6 +9,25 @@ type jsonMMI struct {
 	Range         [2]float64       `json:"range"` // lowest and highest possible value
 	WeightCovered float64          `json:"weight_covered"`
 	Sections      []jsonMMISection `json:"sections"`
+
+	// Only with an architecture block that has an ignore_cycles list or answers
+	IgnoredCycles *jsonMMIIgnoredCycles `json:"ignored_cycles,omitempty"`
+	Review        *jsonMMIReview        `json:"review,omitempty"`
+}
+
+// jsonMMIIgnoredCycles represents the cycles that the reviewers accept. Classes and
+// packages are numbers of cycles.
+type jsonMMIIgnoredCycles struct {
+	Patterns []string             `json:"patterns"`
+	Classes  int                  `json:"classes"`
+	Packages int                  `json:"packages"`
+	Evidence []types.EvidenceItem `json:"evidence"`
+}
+
+// jsonMMIReview says who answered the reviewed criteria and when.
+type jsonMMIReview struct {
+	ReviewedBy []string `json:"reviewed_by"`
+	ReviewedAt *string  `json:"reviewed_at"` // null if unknown
 }
 
 // jsonMMISection represents one weighted group of criteria.
@@ -55,16 +74,26 @@ func buildMMI(report *types.MMIReport) *jsonMMI {
 			Criteria: criteria,
 		})
 	}
+	if ignored := report.IgnoredCycles; ignored != nil {
+		out.IgnoredCycles = &jsonMMIIgnoredCycles{
+			Patterns: listOf(ignored.Patterns),
+			Classes:  ignored.Classes,
+			Packages: ignored.Packages,
+			Evidence: listOf(ignored.Evidence),
+		}
+	}
+	if review := report.Review; review != nil {
+		out.Review = &jsonMMIReview{
+			ReviewedBy: listOf(review.By),
+			ReviewedAt: knownIf(review.At != "", review.At),
+		}
+	}
 	return out
 }
 
 func buildMMICriterion(criterion types.MMICriterion) jsonMMICriterion {
 	measured := criterion.Status == types.MMIMeasured
 	counted := measured || criterion.Status == types.MMINotApplicable
-	evidence := criterion.Evidence
-	if evidence == nil {
-		evidence = make([]types.EvidenceItem, 0)
-	}
 	return jsonMMICriterion{
 		ID:       criterion.ID,
 		Status:   criterion.Status,
@@ -72,8 +101,16 @@ func buildMMICriterion(criterion types.MMICriterion) jsonMMICriterion {
 		Score:    knownIf(measured || criterion.Status == types.MMIReviewed, criterion.Score),
 		Count:    knownIf(counted, criterion.Count),
 		Of:       knownIf(counted, criterion.Of),
-		Evidence: evidence,
+		Evidence: listOf(criterion.Evidence),
 	}
+}
+
+// listOf returns an empty list for nil, which would be null in JSON.
+func listOf[T any](items []T) []T {
+	if items == nil {
+		return make([]T, 0)
+	}
+	return items
 }
 
 // knownIf returns value, or nil if it is not known.

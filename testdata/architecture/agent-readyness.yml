@@ -1,0 +1,42 @@
+# The intended architecture of this repository at 41f0368: the worked example of issue #94,
+# sections 6 and 9. The issue writes out c1 only. c2 to c6 follow the same scheme, and c7
+# also has /internal/agent/**. It is a test fixture and not a rating of this repository.
+version: 1
+architecture:
+  layers: # top to bottom: a layer may use every layer below it
+    - {name: entry, match: ["/cmd/**", "/benchmark/**"]}
+    - {name: orchestration, match: ["/internal/pipeline/**"]}
+    - {name: presentation, match: ["/internal/output/**", "/internal/recommend/**"]}
+    - {name: scoring, match: ["/internal/scoring/**", "/internal/config/**"]}
+    - {name: analysis, match: ["/internal/analyzer/**", "/internal/agent/**"]}
+    - {name: source access, match: ["/internal/parser/**", "/internal/discovery/**", "/internal/gosource/**", "/internal/metadata/**"]}
+    - {name: foundation, match: ["/pkg/**"]}
+  modules: # a module may use only what it lists under uses
+    - name: c1
+      match: ["/internal/analyzer/c1_*/**", "/internal/scoring/extract_c1.go", "/internal/output/terminal_c1.go"]
+      uses: []
+      interface: []
+    - name: c2
+      match: ["/internal/analyzer/c2_*/**", "/internal/scoring/extract_c2.go", "/internal/output/terminal_c2.go"]
+      uses: []
+      interface: []
+    - name: c3
+      match: ["/internal/analyzer/c3_*/**", "/internal/scoring/extract_c3.go", "/internal/output/terminal_c3.go"]
+      uses: []
+      interface: []
+    - name: c4
+      match: ["/internal/analyzer/c4_*/**", "/internal/scoring/extract_c4.go", "/internal/output/terminal_c4.go"]
+      uses: []
+      interface: []
+    - name: c5
+      match: ["/internal/analyzer/c5_*/**", "/internal/scoring/extract_c5.go", "/internal/output/terminal_c5.go"]
+      uses: []
+      interface: []
+    - name: c6
+      match: ["/internal/analyzer/c6_*/**", "/internal/scoring/extract_c6.go", "/internal/output/terminal_c6.go"]
+      uses: []
+      interface: []
+    - name: c7
+      match: ["/internal/analyzer/c7_*/**", "/internal/scoring/extract_c7.go", "/internal/output/terminal_c7.go", "/internal/agent/**"]
+      uses: []
+      interface: []

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -399,5 +400,27 @@ func TestScanRunE_VerboseNoCliAvailable(t *testing.T) {
 	err := rootCmd.Execute()
 	if err != nil {
 		t.Fatalf("scan with -v should succeed, got: %v", err)
+	}
+}
+
+// ars scan --json > results.json is the documented way to save a baseline, so
+// stdout must parse as it is.
+func TestScanJSON_StdoutIsValidJSON(t *testing.T) {
+	resetScanFlags()
+	dir := makeMinimalGoProject(t)
+
+	var stdout, stderr bytes.Buffer
+	rootCmd.SetOut(&stdout)
+	rootCmd.SetErr(&stderr)
+	htmlPath := filepath.Join(t.TempDir(), "report.html")
+	rootCmd.SetArgs([]string{"scan", dir, "--json", "--no-llm", "--output-html", htmlPath})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if !json.Valid(stdout.Bytes()) {
+		t.Errorf("stdout is not valid JSON, starts with %.80q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), htmlPath) {
+		t.Errorf("stderr should still say where the HTML report went, got %q", stderr.String())
 	}
 }

@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - TypeScript: strict mode is found in a `tsconfig.json` with comments or trailing commas, as `tsc --init` and Vite write it, and in a file that it `extends`. Packages such as `@tsconfig/strictest` are still not looked up
   - TypeScript: a config with `strict` and `"strictNullChecks": false` no longer counts as null-safe. Here the score drops
   - Go: `any` and `interface{}` no longer count as missing type safety where they are a type constraint, as in `[T any]` or `[K comparable, V any]`. As the type of a parameter, a field or a result they still count
+- `naming_consistency` (C2) counts for TypeScript. It was computed but left out of the score, because more than half of the names it reported were fine. C2 mostly rises (#77)
+  - Names that the author cannot choose or that have no upper and lower case are not checked: computed and quoted keys such as `[Symbol.iterator]`, and uppercase methods of an object, such as `CallExpression` in a rule for ESLint
+  - Private methods (`#run`) and names with `$` or `_` at the start are checked without that prefix
+  - An uppercase function is a React component in a `.tsx` file and right. In a `.ts` file it is not checked, because it is mostly a factory or a decorator such as `Injectable`
+  - TypeScript or Python code without a name to check is not available and no longer 0. The terminal shows `n/a` for it, and for the null safety of Python
 - The search for duplicated code (C1) no longer compares every pair of equal blocks, which took minutes and more than 10 GB of memory on large repositories such as wazero. The duplication rate and its evidence stay the same
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - `--json` no longer fails with "unsupported value: NaN" in these cases:

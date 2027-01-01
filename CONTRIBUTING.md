@@ -308,19 +308,6 @@ Contributors are recognized in:
 - Release notes for significant contributions
 - Project README (for major features)
 
-## Project Development Methodology
-
-This project uses **GSD (Get Stuff Done)** methodology:
-
-- Work is organized into phases documented in `.planning/phases/`
-- Each phase has research, plans, and verification documents
-- See `.planning/PROJECT.md` for the overall project roadmap
-
-**For phase-based work:**
-- Check `.planning/ROADMAP.md` for current milestone
-- Review phase context before starting work
-- Follow the atomic commit pattern established in GSD
-
 ## License
 
 By contributing to ARS, you agree that your contributions will be licensed under the [MIT License](LICENSE).

@@ -1,6 +1,7 @@
 package c2
 
 import (
+	"cmp"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -29,7 +30,7 @@ const (
 
 // c2TypeScriptAnalyzer computes C2 (Semantic Explicitness) metrics for TypeScript code
 // using Tree-sitter for parsing.
-type c2TypeScriptAnalyzer struct{
+type c2TypeScriptAnalyzer struct {
 	tsParser *parser.TreeSitterParser
 }
 
@@ -149,7 +150,6 @@ func tsNullSafetyScore(strictNullChecks bool, optionalChainCount, totalLOC int) 
 	return score
 }
 
-
 // tsMagicNumbers counts magic numbers in TypeScript code.
 func tsMagicNumbers(root *tree_sitter.Node, content []byte) int {
 	count := 0
@@ -231,11 +231,16 @@ func tsCountFunctions(root *tree_sitter.Node) int {
 	return count
 }
 
-// tsDetectStrictMode scans all tsconfig*.json files under rootDir for strict mode settings.
-// This handles monorepos where strict: true may live in a nested or referenced config.
-// Returns (isStrict, hasStrictNullChecks).
+// tsDetectStrictMode scans all tsconfig*.json files under rootDir for strict mode settings,
+// together with the configs they extend. This handles monorepos where strict: true may live
+// in a nested config, and the layout of Vite, where tsconfig.json only references
+// tsconfig.app.json. Returns (isStrict, hasStrictNullChecks).
+//
+// Not found: strict mode that comes from a package in node_modules, and a referenced config
+// in a hidden folder or with a name that does not start with "tsconfig".
 func tsDetectStrictMode(rootDir string) (bool, bool) {
 	var foundStrict, foundNullChecks bool
+	configs := make(tsStrictConfigs)
 
 	_ = filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -254,7 +259,7 @@ func tsDetectStrictMode(rootDir string) (bool, bool) {
 		if !strings.HasPrefix(base, "tsconfig") || !strings.HasSuffix(base, ".json") {
 			return nil
 		}
-		isStrict, hasNullChecks := tsParseOneConfig(path)
+		isStrict, hasNullChecks := configs.load(path).strictMode()
 		if isStrict {
 			foundStrict = true
 			foundNullChecks = foundNullChecks || hasNullChecks
@@ -265,39 +270,74 @@ func tsDetectStrictMode(rootDir string) (bool, bool) {
 	return foundStrict, foundNullChecks
 }
 
-// tsParseOneConfig reads a single tsconfig JSON file and returns strict mode flags.
-func tsParseOneConfig(path string) (isStrict bool, hasStrictNullChecks bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false, false
-	}
+// tsStrictOptions are the compilerOptions that decide about strict mode, nil if not set.
+type tsStrictOptions struct {
+	Strict              *bool `json:"strict"`
+	StrictNullChecks    *bool `json:"strictNullChecks"`
+	NoImplicitAny       *bool `json:"noImplicitAny"`
+	StrictFunctionTypes *bool `json:"strictFunctionTypes"`
+}
 
-	var tsconfig struct {
-		CompilerOptions struct {
-			Strict              *bool `json:"strict"`
-			StrictNullChecks    *bool `json:"strictNullChecks"`
-			NoImplicitAny       *bool `json:"noImplicitAny"`
-			StrictFunctionTypes *bool `json:"strictFunctionTypes"`
-		} `json:"compilerOptions"`
-	}
+// override applies the options of a config that comes later. Each one counts on its own.
+func (o *tsStrictOptions) override(later tsStrictOptions) {
+	o.Strict = cmp.Or(later.Strict, o.Strict)
+	o.StrictNullChecks = cmp.Or(later.StrictNullChecks, o.StrictNullChecks)
+	o.NoImplicitAny = cmp.Or(later.NoImplicitAny, o.NoImplicitAny)
+	o.StrictFunctionTypes = cmp.Or(later.StrictFunctionTypes, o.StrictFunctionTypes)
+}
 
-	if err := json.Unmarshal(data, &tsconfig); err != nil {
-		return false, false
-	}
-
-	opts := tsconfig.CompilerOptions
-
-	// strict == true enables all strict flags.
-	if opts.Strict != nil && *opts.Strict {
-		return true, true
+// strictMode returns the strict mode flags. strict turns on strictNullChecks too, unless
+// that option is set by itself, as in a config that turns it off for an extended one.
+func (o tsStrictOptions) strictMode() (isStrict bool, hasStrictNullChecks bool) {
+	if boolTrue(o.Strict) {
+		return true, o.StrictNullChecks == nil || *o.StrictNullChecks
 	}
 
 	// Check individual strict flags.
-	allStrict := boolTrue(opts.StrictNullChecks) &&
-		boolTrue(opts.NoImplicitAny) &&
-		boolTrue(opts.StrictFunctionTypes)
+	allStrict := boolTrue(o.StrictNullChecks) &&
+		boolTrue(o.NoImplicitAny) &&
+		boolTrue(o.StrictFunctionTypes)
 
-	return allStrict, boolTrue(opts.StrictNullChecks)
+	return allStrict, boolTrue(o.StrictNullChecks)
+}
+
+// tsStrictConfigs holds the options of the config files read so far, with extends applied.
+type tsStrictConfigs map[string]tsStrictOptions
+
+// load reads a config file and everything it extends. A file that is missing or broken
+// sets no options.
+func (c tsStrictConfigs) load(file string) tsStrictOptions {
+	left := shared.MaxExtendedTSConfigs
+	return c.loadWithin(&left, file)
+}
+
+// loadWithin is load for a config that may read as many files as left says.
+func (c tsStrictConfigs) loadWithin(left *int, file string) tsStrictOptions {
+	if loaded, seen := c[file]; seen {
+		return loaded
+	}
+	if *left == 0 {
+		return tsStrictOptions{}
+	}
+	*left--
+	c[file] = tsStrictOptions{} // ends the recursion if configs extend each other
+
+	var config struct {
+		Extends         shared.StringOrList `json:"extends"`
+		CompilerOptions tsStrictOptions     `json:"compilerOptions"`
+	}
+	data, _ := shared.ReadTSConfig(file)
+	if err := json.Unmarshal(data, &config); err != nil {
+		return c[file]
+	}
+
+	var options tsStrictOptions
+	for _, reference := range config.Extends {
+		options.override(c.loadWithin(left, shared.ExtendedTSConfig(filepath.Dir(file), reference)))
+	}
+	options.override(config.CompilerOptions)
+	c[file] = options
+	return options
 }
 
 // boolTrue returns true if the bool pointer is non-nil and true.

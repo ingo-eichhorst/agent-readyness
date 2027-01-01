@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lock files no longer count in the five metrics of C5, because a tool writes them. Scores can move in both directions (#77)
   - Left out in any folder, by exact name: `go.sum`, `go.work.sum`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `deno.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pdm.lock`, `Cargo.lock`, `composer.lock` and `Gemfile.lock`. Files that people edit, such as `go.mod` or `package.json`, still count
   - A commit that changes only lock files does not count for the churn rate. It stays in "Total commits", and the staleness of a repository still counts from its last commit, whatever that changes
+- C2 no longer rates type safety too low in these cases, so most scores that change rise (#77)
+  - TypeScript: strict mode is found in a `tsconfig.json` with comments or trailing commas, as `tsc --init` and Vite write it, and in a file that it `extends`. Packages such as `@tsconfig/strictest` are still not looked up
+  - TypeScript: a config with `strict` and `"strictNullChecks": false` no longer counts as null-safe. Here the score drops
 - The search for duplicated code (C1) no longer compares every pair of equal blocks, which took minutes and more than 10 GB of memory on large repositories such as wazero. The duplication rate and its evidence stay the same
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - `--json` no longer fails with "unsupported value: NaN" in these cases:

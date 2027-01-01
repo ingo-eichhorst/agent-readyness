@@ -1,6 +1,7 @@
 package mmi
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -49,7 +50,21 @@ func TestAnalyze_WorkedExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := criteria(t, analyzeModel(t, model, analyzed(readSnapshot(t, filepath.Join(folder, "agent-readyness-graph.txt")))))
+	// The snapshot has no types and functions. These stand for the 154 types and 709
+	// functions, 2 of them complex, and for the 1,665 lines of long functions.
+	graph := readSnapshot(t, filepath.Join(folder, "agent-readyness-graph.txt"))
+	for i := range 154 {
+		graph.Classes[fmt.Sprintf("app/p%d.T", i)] = fmt.Sprintf("p%d/a.go", i)
+	}
+	functions := make([]types.FunctionMetric, 709)
+	functions[0].LineCount = 1665
+	functions[1].Complexity, functions[2].Complexity = 22, 22
+
+	report := analyzeModel(t, model, analyzed(graph, functions...))
+	assertNear(t, "low", report.Low, 3.90, 0.005)
+	assertNear(t, "high", report.High, 8.23, 0.005)
+	assertNear(t, "weight covered", report.WeightCovered, 0.40, tolerance)
+	got := criteria(t, report)
 
 	assertMeasured(t, got["1.1.1"], 100*11633.0/20125, 1, 11633, 20125)
 	assertMeasured(t, got["1.1.2"], 100, 10, 20125, 20125)
@@ -189,6 +204,9 @@ func TestAnalyze_Balance(t *testing.T) {
   - {name: b, match: [/bottom/empty.py]}
 `, shop())
 	assertMeasured(t, got["1.1.3"], 200, 0, 400, 400)
+	// Nothing but empty files is nothing to rate. 0 would score 10.
+	got = analyzeWith(t, "  modules:\n  - {name: a, match: [/a.py]}\n  - {name: b, match: [/b.py]}\n", graphOf("0 a.py", "0 b.py", "1 c.py"))
+	assertStatus(t, got["1.1.3"], types.MMINotApplicable)
 	// 3.5 is a limit of 1.1.3 and does not pass it.
 	got = analyzeWith(t, "  modules:\n  - {name: a, match: [/a.py]}\n  - {name: b, match: [/b.py]}\n", graphOf("700 a.py", "100 b.py"))
 	assertMeasured(t, got["1.1.3"], 3.5, 2, 700, 800)
@@ -352,7 +370,10 @@ func TestAnalyze_Complete(t *testing.T) {
 // TestAnalyze_ModelWithoutCode checks that the answers of the reviewers stay if the code
 // could not be read, and that the model is not blamed for files that nobody saw.
 func TestAnalyze_ModelWithoutCode(t *testing.T) {
-	report := analyzeModel(t, readModel(t, completeModel), nil)
+	report := analyzeModel(t, readModel(t, completeModel+"  ignore_cycles: [/gone/**]\n"), nil)
+	if report.IgnoredCycles != nil {
+		t.Errorf("ignored = %+v, but nobody looked for cycles", report.IgnoredCycles)
+	}
 	for id, criterion := range criteria(t, report) {
 		want := types.MMIMissing
 		if _, measurable := Table[id]; !measurable {
@@ -362,6 +383,24 @@ func TestAnalyze_ModelWithoutCode(t *testing.T) {
 			t.Errorf("%s is %s, want %s", id, criterion.Status, want)
 		}
 	}
+}
+
+// TestAnalyze_FilesNotRead has a layer whose only file is for another platform. Check knows
+// it and the graph does not. The layer has no size, so it stays out of the balance.
+func TestAnalyze_FilesNotRead(t *testing.T) {
+	model := readModel(t, `
+  layers:
+  - {name: windows, match: [/win/**]}
+  - {name: a, match: [/a.py]}
+  - {name: b, match: [/b.py]}
+`)
+	if err := model.Check([]string{"a.py", "b.py", "win/win_windows.go"}); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	got := criteria(t, analyzeModel(t, model, analyzed(graphOf("300 a.py b.py", "100 b.py"))))
+	assertMeasured(t, got["1.1.2"], 100, 10, 400, 400)
+	assertMeasured(t, got["1.1.4"], 1.5, 7, 300, 400)
+	assertEvidence(t, got["1.1.4"], `:0 300 layer "a" is the largest with 300 lines`, `:0 100 layer "b" is the smallest with 100 lines`)
 }
 
 func TestAnalyze_ModelDoesNotFit(t *testing.T) {

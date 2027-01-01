@@ -2,6 +2,7 @@ package mmi
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,6 +26,8 @@ type Model struct {
 
 	answers map[string]string // criterion -> yes, partial or no
 	review  *types.MMIReview  // nil without answers
+
+	placed *placements // where the files are; nil before Check
 }
 
 // patternKind is the kind of a block in the patterns view.
@@ -95,13 +98,13 @@ func ReadModel(config []byte) (*Model, error) {
 	}
 
 	var file struct {
-		Architecture *architecture  `yaml:"architecture"`
-		Rest         map[string]any `yaml:",inline"` // not checked here
+		Architecture *architecture        `yaml:"architecture"`
+		Rest         map[string]yaml.Node `yaml:",inline"` // not checked here
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(config))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&file); err != nil {
-		return nil, err
+		return nil, errors.New(strings.Map(visible, err.Error())) // it quotes unknown keys as they are
 	}
 	if file.Architecture == nil {
 		return nil, nil
@@ -232,18 +235,19 @@ func printable(name string) bool {
 	return !strings.ContainsFunc(name, func(char rune) bool { return !unicode.IsPrint(char) })
 }
 
+// visible replaces the characters that printable refuses, except for line breaks.
+func visible(char rune) rune {
+	if char == '\n' || unicode.IsPrint(char) {
+		return char
+	}
+	return unicode.ReplacementChar
+}
+
 // placement says where the files are in a view.
 type placement struct {
 	*view
 	blockOf map[string]int  // file -> index of its block; files outside all blocks are missing
 	public  map[string]bool // files in the interface of their block
-}
-
-// Check compares the model with the source files, whose paths are relative to the scanned
-// root and use slashes. It finds files in two blocks and blocks without files.
-func (m *Model) Check(files []string) error {
-	_, err := m.place(files)
-	return err
 }
 
 // placements says where the files are in each view. Views that the model does not describe
@@ -254,30 +258,35 @@ type placements struct {
 	accepted map[string]bool // files on the ignore_cycles list
 }
 
-// place finds the block of each file in each view.
-func (m *Model) place(files []string) (placed placements, err error) {
+// Check finds the block of each file in each view. It fails if a file is in two blocks of
+// one view or a block has no files. The paths are relative to the scanned root and use
+// slashes. They are those of all source files, also of files that the analyzers do not read
+// on this platform: a model must not fit on one computer and fail on another.
+func (m *Model) Check(files []string) error {
 	if m == nil {
-		return placed, nil
+		return nil
 	}
-	sorted := slices.Sorted(slices.Values(files))
+	sorted := slices.Compact(slices.Sorted(slices.Values(files)))
 	paths := &matcher{}
+	placed := placements{accepted: make(map[string]bool)}
+	var err error
 	if placed.layers, err = m.layers.place(sorted, paths); err != nil {
-		return placed, err
+		return err
 	}
 	if placed.modules, err = m.modules.place(sorted, paths); err != nil {
-		return placed, err
+		return err
 	}
 	if placed.patterns, err = m.patterns.place(sorted, paths); err != nil {
-		return placed, err
+		return err
 	}
-	placed.accepted = make(map[string]bool)
 	for _, file := range sorted {
 		placed.accepted[file] = paths.covers(m.acceptedFiles, file)
 		if err := paths.check(); err != nil {
-			return placed, fmt.Errorf("architecture: ignore_cycles: %w", err)
+			return fmt.Errorf("architecture: ignore_cycles: %w", err)
 		}
 	}
-	return placed, nil
+	m.placed = &placed
+	return nil
 }
 
 // place finds the block of each file. It returns nil for a view that is not described.
@@ -317,7 +326,7 @@ func (p *placement) add(files []string, paths *matcher) error {
 	}
 	for i, b := range p.blocks {
 		if size[i] == 0 {
-			return fmt.Errorf("%q matches no source file (tests, generated files and files for other platforms do not count)", b.name)
+			return fmt.Errorf("%q matches no source file (tests and generated files do not count)", b.name)
 		}
 		// A typo here would turn every use of the block into a violation.
 		if b.public != nil && public[i] == 0 {

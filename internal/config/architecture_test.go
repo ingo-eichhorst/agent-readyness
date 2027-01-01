@@ -35,7 +35,7 @@ architecture:
 // Unknown keys are an error in the architecture block only. Files that ARS has accepted so
 // far must keep working, with or without the block.
 func TestLoadProjectConfig_UnknownKeys(t *testing.T) {
-	const old = "version: 1\nllm: {enabled: true}\nscoring: {weights: {C1: 0.3}, tiers: [1, 2]}\n"
+	const old = "version: 1\nllm: {enabled: true}\nscoring: {weights: {C1: 0.3}, tiers: [1, 2]}\nnotes: {a: 1, a: !!int x}\n"
 	cfg, err := loadConfig(t, old)
 	if err != nil || cfg.Architecture != nil {
 		t.Errorf("without the block: %+v, %v, want no architecture and no error", cfg, err)
@@ -44,7 +44,7 @@ func TestLoadProjectConfig_UnknownKeys(t *testing.T) {
 		t.Errorf("with the block: %+v, %v, want an architecture", cfg, err)
 	}
 	_, err = loadConfig(t, old+"architecture: {layer: []}\n")
-	if err == nil || !strings.Contains(err.Error(), ".arsrc.yml: yaml: unmarshal errors:\n  line 4: field layer not found") {
+	if err == nil || !strings.Contains(err.Error(), ".arsrc.yml: yaml: unmarshal errors:\n  line 5: field layer not found") {
 		t.Errorf("error = %v, want the unknown key with its line", err)
 	}
 }

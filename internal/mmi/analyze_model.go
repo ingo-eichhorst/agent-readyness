@@ -15,7 +15,7 @@ const minBlocks = 2
 
 // measureModel rates the criteria that compare the code with the intended architecture.
 // Those of a view that the model does not describe stay missing.
-func measureModel(measured map[string]types.MMICriterion, graph *types.CodeGraph, placed placements) {
+func measureModel(measured map[string]types.MMICriterion, graph *types.CodeGraph, placed *placements) {
 	if modules := placed.modules; modules != nil {
 		measured["1.1.1"] = coverage("1.1.1", modules, graph)
 		measured["1.1.3"] = balance("1.1.3", modules, graph)
@@ -48,24 +48,30 @@ func coverage(id string, placed *placement, graph *types.CodeGraph) types.MMICri
 }
 
 // balance rates how even the sizes of the blocks are: (largest / smallest) / number of
-// blocks. Count holds the lines of the largest block and Of those of all blocks.
+// blocks. Count holds the lines of the largest block and Of those of all blocks. A block
+// whose files are all for another platform or in another Go module has no known size, so it
+// stays out.
 func balance(id string, placed *placement, graph *types.CodeGraph) types.MMICriterion {
-	if len(placed.blocks) < minBlocks {
+	total, sizes := 0, make(map[int]int)
+	for file, lines := range graph.Files {
+		if block, ok := placed.blockOf[file]; ok {
+			sizes[block] += lines
+			total += lines
+		}
+	}
+	if len(sizes) < minBlocks || total == 0 {
 		return types.MMICriterion{Status: types.MMINotApplicable}
 	}
-	total, sizes := 0, make([]int, len(placed.blocks))
-	for file, block := range placed.blockOf {
-		sizes[block] += graph.Files[file]
-		total += graph.Files[file]
-	}
-	largest, smallest := slices.Max(sizes), slices.Min(sizes)
+	blocks := slices.Sorted(maps.Keys(sizes)) // of several blocks with one size, the first counts
+	bySize := func(a, b int) int { return cmp.Compare(sizes[a], sizes[b]) }
+	largest, smallest := slices.MaxFunc(blocks, bySize), slices.MinFunc(blocks, bySize)
 	evidence := []types.EvidenceItem{
-		blockEvidence(placed.kind, placed.blocks[slices.Index(sizes, largest)].name, "largest", largest),
-		blockEvidence(placed.kind, placed.blocks[slices.Index(sizes, smallest)].name, "smallest", smallest),
+		blockEvidence(placed.kind, placed.blocks[largest].name, "largest", sizes[largest]),
+		blockEvidence(placed.kind, placed.blocks[smallest].name, "smallest", sizes[smallest]),
 	}
 	// A block of empty files counts as one line: nothing can be divided by zero.
-	raw := float64(largest) / float64(max(smallest, 1)*len(sizes))
-	return rate(id, raw, largest, total, evidence)
+	raw := float64(sizes[largest]) / float64(max(sizes[smallest], 1)*len(blocks))
+	return rate(id, raw, sizes[largest], total, evidence)
 }
 
 // relation is a file that uses a file of another block.
@@ -164,7 +170,7 @@ func describedRelations(descriptions map[relation]string) []types.EvidenceItem {
 // splitCycles separates the cycles that the reviewers accept from those that count. A
 // cycle is accepted if ignore_cycles covers all files of all its members. One that reaches
 // further counts in full.
-func (p placements) splitCycles(cycles [][]string, filesOf func(member string) []string) (counted, accepted [][]string) {
+func (p *placements) splitCycles(cycles [][]string, filesOf func(member string) []string) (counted, accepted [][]string) {
 	counts := func(file string) bool { return !p.accepted[file] }
 	for _, cycle := range cycles {
 		if slices.ContainsFunc(cycle, func(member string) bool { return slices.ContainsFunc(filesOf(member), counts) }) {

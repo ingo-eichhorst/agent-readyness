@@ -204,7 +204,7 @@ func (p *pipeline) Run(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := p.checkArchitecture(targets); err != nil {
+	if err := p.checkArchitecture(result, targets); err != nil {
 		return err
 	}
 
@@ -326,13 +326,19 @@ func (p *pipeline) runAnalyzers(targets []*types.AnalysisTarget) {
 }
 
 // checkArchitecture compares the model with the source files. It runs before the analyzers,
-// because C4 and C7 can take minutes. If the Go packages could not be loaded, a block may
-// be without files for that reason alone, so there is nothing to check.
-func (p *pipeline) checkArchitecture(targets []*types.AnalysisTarget) error {
+// because C4 and C7 can take minutes. Files that discovery found count too: the go command
+// leaves out those for other platforms and in nested modules. If the Go packages could not
+// be loaded, there is nothing to measure and so nothing to check.
+func (p *pipeline) checkArchitecture(found *types.ScanResult, targets []*types.AnalysisTarget) error {
 	if p.goUnread {
 		return nil
 	}
 	var files []string
+	for _, file := range found.Files {
+		if file.Class == types.ClassSource {
+			files = append(files, filepath.ToSlash(file.RelPath))
+		}
+	}
 	for _, target := range targets {
 		for _, file := range target.Files {
 			if file.Class == types.ClassSource {

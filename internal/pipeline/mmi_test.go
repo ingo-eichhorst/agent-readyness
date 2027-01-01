@@ -243,7 +243,7 @@ func TestRun_ArchitectureErrors(t *testing.T) {
 			`"db/col.ts" is in two blocks, "a" and "b"`,
 		// The tests in db are no source files.
 		"architecture: {layers: [{name: tests, match: [/db/test_row.py, /db/row.test.ts]}, {name: c, match: [/gone/**]}]}": "architecture: layers: " +
-			`"tests" matches no source file (tests, generated files and files for other platforms do not count)`,
+			`"tests" matches no source file (tests and generated files do not count)`,
 	} {
 		for range sameResultRuns {
 			model, err := mmipkg.ReadModel([]byte(config))
@@ -279,8 +279,11 @@ func TestRun_ArchitectureInGo(t *testing.T) {
 		"ui/ui.go":      "package ui\n\nimport \"example.com/app/db\"\n\nvar Page = db.Row\n",
 		"db/db.go":      "package db\n\nconst Row = 1\n",
 		"db/db_test.go": "package db\n",
+		// The go command leaves these out, but the model is right about them.
+		"plan9/a_plan9.go": "package plan9\n",
+		"tool/go.mod":      "module example.com/tool\n", "tool/main.go": "package main\n\nfunc main() {}\n",
 	})
-	const config = "architecture: {layers: [{name: db, match: [%s]}, {name: ui, match: [/ui/**]}]}"
+	const config = "architecture: {layers: [{name: db, match: [%s]}, {name: ui, match: [/ui/**]}, {name: other, match: [/plan9/**]}, {name: tool, match: [/tool/**]}]}"
 	_, mmi, err := scanWithModel(t, root, fmt.Sprintf(config, "/db/**"))
 	if err != nil {
 		t.Fatalf("Run: %v", err)

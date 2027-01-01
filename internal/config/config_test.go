@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
@@ -78,6 +79,22 @@ scoring:
 	_, err := LoadProjectConfig(tmpDir, "")
 	if err == nil {
 		t.Fatal("expected error for negative weight")
+	}
+}
+
+// A weight that is no finite number makes the composite score NaN, which JSON cannot hold.
+func TestLoadProjectConfig_WeightIsNotFinite(t *testing.T) {
+	for _, weight := range []string{".nan", ".inf", "-.inf"} {
+		t.Run(weight, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			content := "version: 1\nscoring:\n  weights:\n    C1: " + weight + "\n"
+			if err := os.WriteFile(filepath.Join(tmpDir, ".arsrc.yml"), []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadProjectConfig(tmpDir, ""); err == nil || !strings.Contains(err.Error(), `"C1"`) {
+				t.Errorf("LoadProjectConfig() = %v, want an error about C1", err)
+			}
+		})
 	}
 }
 

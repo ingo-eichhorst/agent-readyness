@@ -55,6 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - No commit in the analysed period changes a line, for example because all files are empty or the only commit is a rename or a mode change. `hotspot_concentration` is 0 then. The terminal showed "NaN%" and gave the metric the lowest score, so C5 rises for such a repository
   - A Cobertura report has the line rate `NaN` or `Infinity`, which means that it covers no lines. The coverage is 0 % then, as with the other coverage formats. The terminal gave it the highest score before, so C6 drops
   - A category weight in `.arsrc.yml` is `.nan`, `.inf` or above 1e100. The scan now stops with a message that names the category
+- `afferent_coupling_avg` and `efferent_coupling_avg` (C1) and `import_complexity_avg` (C3) are only measured for Go, but Python and TypeScript projects got 10 for them. They are not available there now and do not count, so C1 and C3 drop for these projects, and some change their tier. In the benchmark the composite score drops by 0.22 on average and by 0.44 at most (#77)
+  - Projects with only Go keep their scores. In a project with Go and other languages, the three metrics stand for the Go part as before
+  - They are not available either if the Go packages could not be loaded, or hold nothing but tests
+- The HTML report shows `n/a` as the score of a metric that is not available, and its scoring trace says so. It showed a red 0.0, for example for `coverage_percent` without a coverage file
 - A category with only perfect metrics scores 10, not 10.000000000000002
 - Names from the scanned repository can no longer clear the screen, move the cursor or start a line of their own. In the terminal output, and in warnings and errors, each character of a name or a quoted text that is not visible is shown as `�`: control characters, line breaks, direction marks, and spaces other than the normal one. Paths are not cut, and the JSON output still has the real names
   - A warning that quotes git or the go command is one line, with a space for each line break in the message

@@ -215,19 +215,26 @@ func (a *C1Analyzer) analyzeGoC1() ([]types.FunctionMetric, []types.DuplicateBlo
 	fileSize, fileLOCs := analyzeFileSizes(srcPkgs)
 	duplicates, dupRate := analyzeDuplication(srcPkgs)
 
-	// Coupling
-	modulePath := detectModulePath(srcPkgs)
-	graph := shared.BuildImportGraph(srcPkgs, modulePath)
+	return functions, duplicates, dupRate, fileSize, fileLOCs, analyzeCoupling(srcPkgs)
+}
+
+// analyzeCoupling counts for each package which packages of the module import it and which
+// it imports. Without a source file there is nothing to count and the maps stay empty: a
+// directory with nothing but tests is a package too, and its 0 would pass for no coupling.
+func analyzeCoupling(srcPkgs []*parser.ParsedPackage) goCouplingResult {
 	coupling := goCouplingResult{
 		afferent: make(map[string]int),
 		efferent: make(map[string]int),
 	}
+	if shared.FirstGoFile(srcPkgs) == "" {
+		return coupling
+	}
+	graph := shared.BuildImportGraph(srcPkgs, detectModulePath(srcPkgs))
 	for _, pkg := range srcPkgs {
 		coupling.afferent[pkg.PkgPath] = len(graph.Reverse[pkg.PkgPath])
 		coupling.efferent[pkg.PkgPath] = len(graph.Forward[pkg.PkgPath])
 	}
-
-	return functions, duplicates, dupRate, fileSize, fileLOCs, coupling
+	return coupling
 }
 
 // analyzeFunctions extracts per-function complexity and line count from all source packages.

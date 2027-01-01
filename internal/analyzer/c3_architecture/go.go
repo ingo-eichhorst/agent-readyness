@@ -257,9 +257,11 @@ func analyzeModuleFanout(pkgs []*parser.ParsedPackage, graph *shared.ImportGraph
 // analyzeImportComplexity computes the maximum import path depth across all packages.
 // Depth is measured by segment count (slashes) relative to module root.
 // Example: mymodule/internal/analyzer/c1_code_quality has depth=3 (internal, analyzer, c1_code_quality).
-func analyzeImportComplexity(pkgs []*parser.ParsedPackage, modulePath string) arstypes.MetricSummary {
-	if len(pkgs) == 0 || modulePath == "" {
-		return arstypes.MetricSummary{}
+// It returns nil if there is no source file to measure. Code without imports from its own
+// module is measured, with the average 0.
+func analyzeImportComplexity(pkgs []*parser.ParsedPackage, modulePath string) *arstypes.MetricSummary {
+	if shared.FirstGoFile(pkgs) == "" || modulePath == "" {
+		return nil
 	}
 
 	var totalSegments int
@@ -286,10 +288,10 @@ func analyzeImportComplexity(pkgs []*parser.ParsedPackage, modulePath string) ar
 	}
 
 	if count == 0 {
-		return arstypes.MetricSummary{}
+		return &arstypes.MetricSummary{}
 	}
 
-	return arstypes.MetricSummary{
+	return &arstypes.MetricSummary{
 		Avg:       float64(totalSegments) / float64(count),
 		Max:       maxSegments,
 		MaxEntity: maxEntity,

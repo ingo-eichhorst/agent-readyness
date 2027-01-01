@@ -126,8 +126,8 @@ type C1Metrics struct {
 	FunctionLength       MetricSummary
 	FileSize             MetricSummary
 	LargeFilePct         float64        // percentage of files > 500 LOC
-	AfferentCoupling     map[string]int // pkg path -> incoming dep count
-	EfferentCoupling     map[string]int // pkg path -> outgoing dep count
+	AfferentCoupling     map[string]int // pkg path -> incoming dep count; empty if not measured (only Go is)
+	EfferentCoupling     map[string]int // pkg path -> outgoing dep count; empty if not measured (only Go is)
 	DuplicationRate      float64        // percentage 0-100
 	// DuplicatedBlocks holds only the longest few per language, for the evidence.
 	DuplicatedBlocks []DuplicateBlock
@@ -141,11 +141,11 @@ func (*C1Metrics) IsCategoryMetrics() {}
 type C3Metrics struct {
 	MaxDirectoryDepth int
 	AvgDirectoryDepth float64
-	ModuleFanout      MetricSummary // avg refs per module
-	CircularDeps      [][]string    // groups of packages or files that depend on each other, members sorted
-	ImportComplexity  MetricSummary // avg relative path segments
-	DeadExports       []DeadExport  // unreferenced exported symbols
-	Graph             *CodeGraph    // nil if the files of a language could not be read
+	ModuleFanout      MetricSummary  // avg refs per module
+	CircularDeps      [][]string     // groups of packages or files that depend on each other, members sorted
+	ImportComplexity  *MetricSummary // avg relative path segments; nil if not measured (only Go is)
+	DeadExports       []DeadExport   // unreferenced exported symbols
+	Graph             *CodeGraph     // nil if the files of a language could not be read
 }
 
 // IsCategoryMetrics marks C3Metrics as a CategoryMetrics implementation.

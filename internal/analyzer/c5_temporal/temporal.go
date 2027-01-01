@@ -108,7 +108,28 @@ type commitInfo struct {
 	Hash      string
 	Author    string
 	Timestamp int64
-	Files     []fileChange
+	Files     []fileChange // without binary files and lock files
+
+	hasLockFile  bool
+	hasOtherFile bool // also true for a binary file, which is not in Files
+}
+
+// addFile adds a file of the commit. All metrics read Files, so a lock file counts in none.
+// The commit itself stays: staleness and the time windows go by the date of HEAD.
+func (c *commitInfo) addFile(file fileChange) {
+	if isLockFile(file.Path) {
+		c.hasLockFile = true
+		return
+	}
+	c.hasOtherFile = true
+	if !file.Binary {
+		c.Files = append(c.Files, file)
+	}
+}
+
+// onlyLockFiles tells whether the commit changes lock files and nothing else.
+func (c *commitInfo) onlyLockFiles() bool {
+	return c.hasLockFile && !c.hasOtherFile
 }
 
 // fileChange holds per-file change data from git numstat.
@@ -116,6 +137,7 @@ type fileChange struct {
 	Added   int
 	Deleted int
 	Path    string
+	Binary  bool // git counts no lines
 }
 
 // headCommitTime returns the timestamp of the HEAD commit in rootDir.
@@ -155,7 +177,7 @@ func headCommitTime(rootDir string, today time.Time, limit time.Duration) (time.
 // Rename handling: Converts git's "{old => new}" notation to final path via resolveRenamePath.
 // Incomplete history: if git log needs longer than limit, or fails after some commits, the
 // commits read until then are returned with a warning. The warning is empty otherwise.
-// Binary files: Skipped (git shows "-" for added/deleted counts).
+// Binary files and lock files: Skipped (see commitInfo.addFile).
 // Time reference: uses the HEAD commit date rather than wall-clock time so that analysis of
 // pinned/historical commits is stable regardless of when the benchmark runs.
 func runGitLog(rootDir string, months int, ref time.Time, limit time.Duration) ([]commitInfo, string, error) {
@@ -271,7 +293,7 @@ func parseGitLogOutput(scanner *bufio.Scanner) (commits []commitInfo, lastIsOpen
 
 		if current != nil {
 			if fc, ok := parseNumstatLine(line); ok {
-				current.Files = append(current.Files, fc)
+				current.addFile(fc)
 			}
 		}
 	}
@@ -303,16 +325,15 @@ func parseNumstatLine(line string) (fileChange, bool) {
 	if len(parts) != numstatFieldCount {
 		return fileChange{}, false
 	}
+	path := filepath.ToSlash(resolveRenamePath(parts[2]))
 	if parts[0] == "-" || parts[1] == "-" {
-		return fileChange{}, false
+		return fileChange{Path: path, Binary: true}, true
 	}
 	added, err1 := strconv.Atoi(parts[0])
 	deleted, err2 := strconv.Atoi(parts[1])
 	if err1 != nil || err2 != nil {
 		return fileChange{}, false
 	}
-	path := resolveRenamePath(parts[2])
-	path = filepath.ToSlash(path)
 	return fileChange{Added: added, Deleted: deleted, Path: path}, true
 }
 
@@ -403,13 +424,15 @@ func (a *C5Analyzer) analyzeGitHistory(rootDir string, months int) (*types.C5Met
 // calcChurnRate computes average lines changed per commit within a time window.
 // Lines changed = added + deleted (measures total change activity).
 // 90-day window focuses on recent development patterns, ignoring historical churn.
+// A commit that changes only lock files is left out. As a commit with 0 lines it would
+// lower the average, so a bot that updates dependencies would make the churn look better.
 func calcChurnRate(commits []commitInfo, windowDays int, ref time.Time) float64 {
 	cutoff := ref.Add(-time.Duration(windowDays) * 24 * time.Hour).Unix()
 	totalLines := 0
 	commitCount := 0
 
 	for _, c := range commits {
-		if c.Timestamp < cutoff {
+		if c.Timestamp < cutoff || c.onlyLockFiles() {
 			continue
 		}
 		commitCount++

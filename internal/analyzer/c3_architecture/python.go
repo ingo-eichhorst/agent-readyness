@@ -5,7 +5,7 @@
 // Python-specific architectural patterns:
 // - Imports use dotted module paths (e.g., "from pkg.sub import foo")
 // - Relative imports with dots ("from .sibling import bar", "from ..parent import baz")
-// - __init__.py files define package boundaries and can create false circular deps
+// - __init__.py files stand for their package; "from . import x" there can close a cycle
 // - Dynamic imports (importlib, __import__) cannot be statically analyzed
 // - site-packages and stdlib imports must be filtered (external dependencies)
 // - __all__ list defines public API (unlike TypeScript's explicit export keyword)
@@ -15,7 +15,10 @@
 package c3
 
 import (
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -30,17 +33,19 @@ func isTestFileByPath(path string) bool {
 	return shared.IsTestFileByPath(path)
 }
 
-// pyBuildImportGraph builds an import graph from Python files.
+// pyBuildImportGraph builds an import graph from Python files without tests.
 //
 // It tracks intra-project imports only (skips stdlib/third-party).
 //
 // Python-specific import edge cases:
-// - Relative imports (from . import foo) require resolving dots to parent packages
+// - Relative imports (from . import foo) start at the package the file is in
+// - "from pkg import name" means the module pkg.name if there is one, otherwise pkg
 // - Deferred imports (import inside function) still create dependencies for analysis
-// - __init__.py imports can create false positives (package re-exports)
 // - "from X import *" creates dependencies even without explicit names listed
 //
-// Circular dependency detection via Tarjan's SCC algorithm (see shared package).
+// Absolute imports are looked up from the scanned root. A package below src/ that
+// imports itself by its absolute name is therefore not resolved.
+//
 // Python's import system technically supports cycles via deferred imports, but
 // they still indicate poor architecture that confuses agents trying to understand
 // module boundaries and dependency flow.
@@ -56,13 +61,18 @@ func (pyImportExtractor) fileToModule(filePath string) string {
 	return pyFileToModule(filePath)
 }
 
+// isTestFile reports whether the file is a Python test.
+func (pyImportExtractor) isTestFile(filePath string) bool {
+	return isTestFileByPath(filePath)
+}
+
 // extractImports returns intra-project module targets from Python import AST nodes.
-func (pyImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromModule string, knownModules map[string]string) []string {
+func (pyImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromFile string, knownModules map[string]string) []string {
 	switch node.Kind() {
 	case "import_statement":
 		return pyExtractImportStatement(node, content, knownModules)
 	case "import_from_statement":
-		return pyExtractImportFromStatement(node, content, fromModule, knownModules)
+		return pyExtractImportFromStatement(node, content, fromFile, knownModules)
 	}
 	return nil
 }
@@ -97,7 +107,9 @@ func pyExtractImportStatement(node *tree_sitter.Node, content []byte, knownModul
 }
 
 // pyExtractImportFromStatement extracts module names from "from foo import bar" nodes.
-func pyExtractImportFromStatement(node *tree_sitter.Node, content []byte, fromModule string, knownModules map[string]string) []string {
+// Each name is looked up on its own: in "from pkg import b, VERSION", b may be the
+// module pkg/b.py while VERSION is defined in pkg/__init__.py.
+func pyExtractImportFromStatement(node *tree_sitter.Node, content []byte, fromFile string, knownModules map[string]string) []string {
 	modNode := node.ChildByFieldName("module_name")
 	if modNode == nil {
 		for i := uint(0); i < node.ChildCount(); i++ {
@@ -113,15 +125,39 @@ func pyExtractImportFromStatement(node *tree_sitter.Node, content []byte, fromMo
 	}
 	modName := shared.NodeText(modNode, content)
 	if strings.HasPrefix(modName, ".") {
-		modName = pyResolveRelativeImport(fromModule, modName)
+		resolved, ok := pyResolveRelativeImport(fromFile, modName)
+		if !ok {
+			return nil
+		}
+		modName = resolved
 	}
+
+	names := make(map[string]bool)
+	pyCollectNamesFromImport(node, content, names)
+	if len(names) == 0 { // from foo import *
+		return pyKnownModule(modName, knownModules)
+	}
+	var targets []string
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		found := pyKnownModule(strings.TrimPrefix(modName+"."+name, "."), knownModules)
+		if found == nil {
+			found = pyKnownModule(modName, knownModules)
+		}
+		targets = append(targets, found...)
+	}
+	return targets
+}
+
+// pyKnownModule returns the graph node of a module, or nil if the project has none.
+// The empty name is the scanned root, which is a package if it holds an __init__.py.
+func pyKnownModule(modName string, knownModules map[string]string) []string {
 	if modName == "" {
+		modName = "__init__"
+	}
+	if _, ok := knownModules[modName]; !ok {
 		return nil
 	}
-	if _, ok := knownModules[modName]; ok {
-		return []string{modName}
-	}
-	return nil
+	return []string{modName}
 }
 
 // pyFileToModule converts a file relative path to a Python module name.
@@ -139,30 +175,25 @@ func pyFileToModule(relPath string) string {
 }
 
 // pyResolveRelativeImport resolves a relative import to an absolute module name.
-func pyResolveRelativeImport(fromModule, relImport string) string {
-	dots := 0
-	for _, c := range relImport {
-		if c == '.' {
-			dots++
-		} else {
-			break
-		}
-	}
+// One dot is the package the file is in, which is its folder for modules and for
+// __init__.py alike. Each further dot goes up one package. The name is empty for
+// the scanned root; ok is false if the import leaves the scanned root.
+func pyResolveRelativeImport(fromFile, relImport string) (modName string, ok bool) {
+	rest := strings.TrimLeft(relImport, ".")
+	levelsUp := len(relImport) - len(rest) - 1
 
-	parts := strings.Split(fromModule, ".")
-	// Go up 'dots' levels (first dot = current package)
-	if dots > len(parts) {
-		return ""
+	var parts []string
+	if dir := filepath.ToSlash(filepath.Dir(fromFile)); dir != "." {
+		parts = strings.Split(dir, "/")
 	}
-	base := strings.Join(parts[:len(parts)-(dots-1)], ".")
-	rest := relImport[dots:]
-	if rest == "" {
-		return base
+	if levelsUp > len(parts) {
+		return "", false
 	}
-	if base == "" {
-		return rest
+	parts = parts[:len(parts)-levelsUp]
+	if rest != "" {
+		parts = append(parts, rest)
 	}
-	return base + "." + rest
+	return strings.Join(parts, "."), true
 }
 
 // pyDetectDeadCode finds top-level functions and classes not imported by other files.

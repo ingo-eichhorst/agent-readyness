@@ -5,7 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
@@ -83,7 +83,7 @@ func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *ars
 		}
 		defer parser.CloseAll(parsed)
 		maxD, avgD := shared.AnalyzeDirectoryDepth(parsed, target.RootDir)
-		mergeTargetMetrics(metrics, tsBuildImportGraph(parsed), tsDetectDeadCode(parsed),
+		mergeTargetMetrics(metrics, tsBuildImportGraph(parsed, target.RootDir), tsDetectDeadCode(parsed),
 			maxD, avgD, len(shared.FilterTreeSitterFiles(parsed, tsIsTestFile)))
 	}
 }
@@ -106,7 +106,7 @@ func mergeDepthMetrics(metrics *arstypes.C3Metrics, maxDepth int, avgDepth float
 	}
 }
 
-// mergeCycleDeps appends circular dependency cycles from the import graph.
+// mergeCycleDeps appends the groups of files that depend on each other.
 func mergeCycleDeps(metrics *arstypes.C3Metrics, graph *shared.ImportGraph) {
 	cycles := detectCircularDeps(graph)
 	metrics.CircularDeps = append(metrics.CircularDeps, cycles...)
@@ -121,8 +121,8 @@ func mergeFanoutMetrics(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, 
 	totalFanout := 0
 	maxFanout := 0
 	maxEntity := ""
-	for file, deps := range graph.Forward {
-		fanout := len(deps)
+	for _, file := range slices.Sorted(maps.Keys(graph.Forward)) {
+		fanout := len(graph.Forward[file])
 		totalFanout += fanout
 		if fanout > maxFanout {
 			maxFanout = fanout
@@ -237,108 +237,6 @@ func analyzeModuleFanout(pkgs []*parser.ParsedPackage, graph *shared.ImportGraph
 	}
 }
 
-// detectCircularDeps uses DFS with node coloring to find dependency cycles.
-//
-// Algorithm (Tarjan's approach):
-// - White (unvisited): Not yet explored
-// - Gray (in current DFS path): Currently being explored
-// - Black (fully processed): Completed exploration and all descendants
-//
-// Cycle detection: An edge to a gray node indicates a back-edge (cycle found).
-// Cycle reconstruction: Trace parent pointers from current node to gray neighbor.
-//
-// Note: For Go code, the compiler prevents import cycles, so this returns empty.
-// Useful for Python/TypeScript where circular imports are possible.
-func detectCircularDeps(graph *shared.ImportGraph) [][]string {
-	const (
-		white = iota // unvisited
-		gray         // in current DFS path
-		black        // fully processed
-	)
-
-	color := initializeColorMap(graph)
-	parent := make(map[string]string)
-	var cycles [][]string
-
-	dfs := buildCycleDFS(color, parent, &cycles, graph)
-
-	nodes := make([]string, 0, len(color))
-	for node := range color {
-		nodes = append(nodes, node)
-	}
-	sort.Strings(nodes)
-	for _, node := range nodes {
-		if color[node] == white {
-			dfs(node)
-		}
-	}
-
-	return cycles
-}
-
-// initializeColorMap creates a color map for all nodes in the graph.
-func initializeColorMap(graph *shared.ImportGraph) map[string]int {
-	const white = 0
-	color := make(map[string]int)
-
-	// Initialize all nodes as white.
-	for node := range graph.Forward {
-		color[node] = white
-	}
-	// Also add nodes that only appear as targets.
-	for _, targets := range graph.Forward {
-		for _, t := range targets {
-			if _, ok := color[t]; !ok {
-				color[t] = white
-			}
-		}
-	}
-	return color
-}
-
-// buildCycleDFS constructs the DFS function for cycle detection.
-func buildCycleDFS(color map[string]int, parent map[string]string, cycles *[][]string, graph *shared.ImportGraph) func(string) {
-	const (
-		white = iota
-		gray
-		black
-	)
-
-	var dfs func(node string)
-	dfs = func(node string) {
-		color[node] = gray
-
-		for _, neighbor := range graph.Forward[node] {
-			switch color[neighbor] {
-			case white:
-				parent[neighbor] = node
-				dfs(neighbor)
-			case gray:
-				cycle := reconstructCycle(node, neighbor, parent)
-				*cycles = append(*cycles, cycle)
-			}
-		}
-
-		color[node] = black
-	}
-	return dfs
-}
-
-// reconstructCycle traces back from current node to the cycle start node.
-func reconstructCycle(current, cycleStart string, parent map[string]string) []string {
-	cycle := []string{cycleStart}
-	cur := current
-	for cur != cycleStart {
-		cycle = append(cycle, cur)
-		cur = parent[cur]
-	}
-	// Reverse to get correct cycle order
-	for i, j := 0, len(cycle)-1; i < j; i, j = i+1, j-1 {
-		cycle[i], cycle[j] = cycle[j], cycle[i]
-	}
-	return cycle
-}
-
 // analyzeImportComplexity computes the maximum import path depth across all packages.
 // Depth is measured by segment count (slashes) relative to module root.
 // Example: mymodule/internal/analyzer/c1_code_quality has depth=3 (internal, analyzer, c1_code_quality).
@@ -355,7 +253,7 @@ func analyzeImportComplexity(pkgs []*parser.ParsedPackage, modulePath string) ar
 	prefix := modulePath + "/"
 
 	for _, pkg := range pkgs {
-		for importPath := range pkg.Imports {
+		for _, importPath := range slices.Sorted(maps.Keys(pkg.Imports)) {
 			if !strings.HasPrefix(importPath, prefix) {
 				continue
 			}

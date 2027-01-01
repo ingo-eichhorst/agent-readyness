@@ -71,30 +71,12 @@ func TestPyBuildImportGraph(t *testing.T) {
 
 	graph := pyBuildImportGraph(parsed)
 
-	// test_app.py imports from app.py: "from app import User, create_user, get_greeting"
-	testAppImports := graph.Forward["test_app"]
-	found := false
-	for _, imp := range testAppImports {
-		if imp == "app" {
-			found = true
-			break
-		}
+	// test_app.py imports app.py, but test files are not part of the graph.
+	if imports := graph.Forward["test_app"]; len(imports) != 0 {
+		t.Errorf("Forward[test_app] = %v, want no edges from a test file", imports)
 	}
-	if !found {
-		t.Errorf("expected test_app to import app, got Forward[test_app]=%v", testAppImports)
-	}
-
-	// Reverse: app should be imported by test_app
-	appImporters := graph.Reverse["app"]
-	found = false
-	for _, imp := range appImporters {
-		if imp == "test_app" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Errorf("expected app to be imported by test_app, got Reverse[app]=%v", appImporters)
+	if importers := graph.Reverse["app"]; len(importers) != 0 {
+		t.Errorf("Reverse[app] = %v, want no edges from a test file", importers)
 	}
 
 	t.Logf("Import graph Forward: %v", graph.Forward)

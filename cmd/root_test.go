@@ -2,7 +2,11 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"testing"
+
+	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
 func TestRootCommandHasExpectedSubcommands(t *testing.T) {
@@ -56,4 +60,52 @@ func TestExecute_HelpDoesNotPanic(t *testing.T) {
 	rootCmd.SetErr(&bytes.Buffer{})
 	// rootCmd.Execute() returns nil for --help; we just ensure no panic
 	_ = rootCmd.Execute()
+}
+
+// rootCmd sets SilenceErrors, so cobra prints nothing itself. Whatever run
+// does not print, the user never sees.
+func TestReportError(t *testing.T) {
+	tests := []struct {
+		name     string
+		err      error
+		wantCode int
+		wantOut  string
+	}{
+		{
+			name:     "success prints nothing",
+			err:      nil,
+			wantCode: 0,
+			wantOut:  "",
+		},
+		{
+			name:     "plain error",
+			err:      errors.New("directory not found: /nope"),
+			wantCode: 1,
+			wantOut:  "Error: directory not found: /nope\n",
+		},
+		{
+			name:     "threshold keeps its exit code",
+			err:      &types.ExitError{Code: 2, Message: "Score 5.5 is below threshold 8.0"},
+			wantCode: 2,
+			wantOut:  "Error: Score 5.5 is below threshold 8.0\n",
+		},
+		{
+			name:     "wrapped exit error keeps its exit code",
+			err:      fmt.Errorf("scan: %w", &types.ExitError{Code: 2, Message: "too low"}),
+			wantCode: 2,
+			wantOut:  "Error: scan: too low\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			if got := reportError(&stderr, tt.err); got != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", got, tt.wantCode)
+			}
+			if got := stderr.String(); got != tt.wantOut {
+				t.Errorf("stderr = %q, want %q", got, tt.wantOut)
+			}
+		})
+	}
 }

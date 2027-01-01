@@ -95,6 +95,18 @@ func TestReportError(t *testing.T) {
 			wantCode: 2,
 			wantOut:  "Error: scan: too low\n",
 		},
+		{
+			name:     "the suggestion of cobra for a mistyped command",
+			err:      errors.New("unknown command \"scann\" for \"ars\"\n\nDid you mean this?\n\tscan\n"),
+			wantCode: 1,
+			wantOut:  "Error: unknown command \"scann\" for \"ars\"\n\nDid you mean this?\n    scan\n\n",
+		},
+		{
+			name:     "control characters are replaced, lines and spaces stay",
+			err:      errors.New("no project in: b\x1b[2J  ü\u202e\nSupported: Go"),
+			wantCode: 1,
+			wantOut:  "Error: no project in: b\uFFFD[2J  ü\uFFFD\nSupported: Go\n",
+		},
 	}
 
 	for _, tt := range tests {

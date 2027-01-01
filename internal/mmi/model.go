@@ -2,7 +2,6 @@ package mmi
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -104,7 +104,7 @@ func ReadModel(config []byte) (*Model, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(config))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&file); err != nil {
-		return nil, errors.New(strings.Map(visible, err.Error())) // it quotes unknown keys as they are
+		return nil, termtext.YAMLError(err) // it quotes unknown keys as they are
 	}
 	if file.Architecture == nil {
 		return nil, nil
@@ -233,14 +233,6 @@ func (m *Model) addReview(given review) error {
 // terminal and hide text.
 func printable(name string) bool {
 	return !strings.ContainsFunc(name, func(char rune) bool { return !unicode.IsPrint(char) })
-}
-
-// visible replaces the characters that printable refuses, except for line breaks.
-func visible(char rune) rune {
-	if char == '\n' || unicode.IsPrint(char) {
-		return char
-	}
-	return unicode.ReplacementChar
 }
 
 // placement says where the files are in a view.

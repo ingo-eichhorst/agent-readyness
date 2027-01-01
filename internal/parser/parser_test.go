@@ -1,11 +1,17 @@
 package parser
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 )
 
 // repoRoot returns the absolute path to the repository root.
@@ -210,4 +216,59 @@ func TestParseInvalidDir(t *testing.T) {
 	// err may or may not be non-nil depending on go/packages behaviour;
 	// we just ensure no panic occurs.
 	_ = err
+}
+
+// captureLog returns what run writes with package log.
+func captureLog(t *testing.T, run func()) string {
+	t.Helper()
+	var out bytes.Buffer
+	flags := log.Flags()
+	log.SetOutput(&out)
+	log.SetFlags(0)
+	defer func() {
+		log.SetOutput(os.Stderr)
+		log.SetFlags(flags)
+	}()
+	run()
+	return out.String()
+}
+
+// TestParse_PrintableWarnings checks that a file name in an error of the go command cannot
+// steer the terminal, and that an error with several lines stays readable as one.
+func TestParse_PrintableWarnings(t *testing.T) {
+	root := t.TempDir()
+	const code = "package a\n\ntype T struct{}\n\nfunc (T) M() {}\n\nvar _ interface{ M(int) } = T{}\n"
+	if err := os.WriteFile(filepath.Join(root, "b\x1b[2J  x.go"), []byte(code), 0o644); err != nil {
+		t.Skipf("this file system does not allow the name: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/a\n\ngo 1.21\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := captureLog(t, func() {
+		if _, err := (&GoPackagesParser{}).Parse(root); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, want := range []string{"warning: package example.com/a: ", "/b\uFFFD[2J  x.go:7:", "(wrong type for method M) have M() want M(int)\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("want %q in:\n%q", want, got)
+		}
+	}
+	if termtext.Lines(got) != got {
+		t.Errorf("a control character got through:\n%q", got)
+	}
+}
+
+// The go command refuses most such package paths, but the parser does not rely on it.
+func TestWarnings_Names(t *testing.T) {
+	const name, shown = "a\x1b\nb", "a\uFFFD\uFFFDb"
+	got := captureLog(t, func() {
+		isValidPackage(&packages.Package{PkgPath: name, Errors: []packages.Error{{Msg: "no"}}})
+		removeGeneratedFiles(&ParsedPackage{GoFiles: []string{"/gone/" + name}})
+	})
+	want := "warning: package " + shown + ": -: no\n" +
+		"warning: /gone/" + shown + ": failed to check generated status: open /gone/" + shown + ": no such file or directory\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -62,7 +63,7 @@ func renderC1Complexity(w io.Writer, m *types.C1Metrics) {
 	cm := colorForInt(m.CyclomaticComplexity.Max, c1ComplexityMaxGreen, c1ComplexityMaxYellow)
 	cm.Fprintf(w, "  Complexity max:      %d", m.CyclomaticComplexity.Max)
 	if m.CyclomaticComplexity.MaxEntity != "" {
-		fmt.Fprintf(w, " (%s)", m.CyclomaticComplexity.MaxEntity)
+		fmt.Fprintf(w, " (%s)", termtext.Name(m.CyclomaticComplexity.MaxEntity))
 	}
 	fmt.Fprintln(w)
 }
@@ -74,7 +75,7 @@ func renderC1FuncLength(w io.Writer, m *types.C1Metrics) {
 	flm := colorForInt(m.FunctionLength.Max, c1FuncLenMaxGreen, c1FuncLenMaxYellow)
 	flm.Fprintf(w, "  Func length max:     %d lines", m.FunctionLength.Max)
 	if m.FunctionLength.MaxEntity != "" {
-		fmt.Fprintf(w, " (%s)", m.FunctionLength.MaxEntity)
+		fmt.Fprintf(w, " (%s)", termtext.Name(m.FunctionLength.MaxEntity))
 	}
 	fmt.Fprintln(w)
 }
@@ -86,7 +87,7 @@ func renderC1FileSize(w io.Writer, m *types.C1Metrics) {
 	fsm := colorForInt(m.FileSize.Max, c1FileSizeMaxGreen, c1FileSizeMaxYellow)
 	fsm.Fprintf(w, "  File size max:       %d lines", m.FileSize.Max)
 	if m.FileSize.MaxEntity != "" {
-		fmt.Fprintf(w, " (%s)", m.FileSize.MaxEntity)
+		fmt.Fprintf(w, " (%s)", termtext.Name(m.FileSize.MaxEntity))
 	}
 	fmt.Fprintln(w)
 }
@@ -104,7 +105,8 @@ func renderC1VerboseFunctions(w io.Writer, m *types.C1Metrics, bold *color.Color
 	renderC1TopFunctions(w, m.Functions, func(a, b types.FunctionMetric) bool {
 		return a.Complexity > b.Complexity
 	}, func(f types.FunctionMetric) string {
-		return fmt.Sprintf("    %s.%s  complexity=%d  (%s:%d)\n", f.Package, f.Name, f.Complexity, f.File, f.Line)
+		return fmt.Sprintf("    %s.%s  complexity=%d  (%s:%d)\n",
+			termtext.Name(f.Package), termtext.Name(f.Name), f.Complexity, termtext.Name(f.File), f.Line)
 	})
 
 	fmt.Fprintln(w)
@@ -112,7 +114,8 @@ func renderC1VerboseFunctions(w io.Writer, m *types.C1Metrics, bold *color.Color
 	renderC1TopFunctions(w, m.Functions, func(a, b types.FunctionMetric) bool {
 		return a.LineCount > b.LineCount
 	}, func(f types.FunctionMetric) string {
-		return fmt.Sprintf("    %s.%s  lines=%d  (%s:%d)\n", f.Package, f.Name, f.LineCount, f.File, f.Line)
+		return fmt.Sprintf("    %s.%s  lines=%d  (%s:%d)\n",
+			termtext.Name(f.Package), termtext.Name(f.Name), f.LineCount, termtext.Name(f.File), f.Line)
 	})
 }
 

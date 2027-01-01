@@ -6,6 +6,7 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -93,7 +94,7 @@ func renderC5VerboseDetails(w io.Writer, m *types.C5Metrics, verbose bool, bold 
 		fmt.Fprintln(w)
 		bold.Fprintln(w, "  Top hotspots:")
 		for _, h := range m.TopHotspots {
-			fmt.Fprintf(w, "    %s  changes=%d commits=%d authors=%d\n", h.Path, h.TotalChanges, h.CommitCount, h.AuthorCount)
+			fmt.Fprintf(w, "    %s  changes=%d commits=%d authors=%d\n", termtext.Name(h.Path), h.TotalChanges, h.CommitCount, h.AuthorCount)
 		}
 	}
 
@@ -105,7 +106,8 @@ func renderC5VerboseDetails(w io.Writer, m *types.C5Metrics, verbose bool, bold 
 			limit = len(m.CoupledPairs)
 		}
 		for _, cp := range m.CoupledPairs[:limit] {
-			fmt.Fprintf(w, "    %s <-> %s  %.0f%% (%d shared commits)\n", cp.FileA, cp.FileB, cp.Coupling, cp.SharedCommits)
+			fmt.Fprintf(w, "    %s <-> %s  %.0f%% (%d shared commits)\n",
+				termtext.Name(cp.FileA), termtext.Name(cp.FileB), cp.Coupling, cp.SharedCommits)
 		}
 	}
 }

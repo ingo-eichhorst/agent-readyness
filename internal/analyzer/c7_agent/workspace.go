@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 )
 
 // createWorkspace creates an isolated directory for agent execution.
@@ -29,7 +31,7 @@ func createWorkspace(projectDir string) (workDir string, cleanup func(), err err
 	if _, statErr := os.Stat(gitDir); os.IsNotExist(statErr) {
 		// Not a git repo - fall back to read-only mode
 		os.RemoveAll(worktreeDir) // Clean up unused temp dir
-		log.Printf("[C7] Warning: %s is not a git repository, using read-only mode", projectDir)
+		log.Printf("[C7] Warning: %s is not a git repository, using read-only mode", termtext.Name(projectDir))
 		return projectDir, func() {}, nil
 	}
 
@@ -41,7 +43,7 @@ func createWorkspace(projectDir string) (workDir string, cleanup func(), err err
 		// Worktree failed (maybe git issues) - fall back to read-only mode
 		os.RemoveAll(worktreeDir)
 		log.Printf("[C7] Warning: git worktree failed (%v), using read-only mode. Output: %s",
-			err, string(output))
+			err, termtext.Message(string(output)))
 		return projectDir, func() {}, nil
 	}
 

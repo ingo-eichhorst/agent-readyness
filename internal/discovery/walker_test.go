@@ -1,9 +1,11 @@
 package discovery
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
@@ -535,4 +537,77 @@ func TestDiscoverTestDirectories(t *testing.T) {
 	for _, relPath := range sourceFiles {
 		assertFile(t, fileMap, filepath.FromSlash(relPath), types.ClassSource, "")
 	}
+}
+
+// TestWalkerWarnings_Names checks that the name of a skipped file cannot clear the screen or
+// fake a line, and that a normal name stays as it is.
+func TestWalkerWarnings_Names(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not allow these names")
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	for name, shown := range map[string]string{
+		"b\x1b[2J\nComposite 10\u202e": "b\uFFFD[2J\uFFFDComposite 10\uFFFD",
+		"über  zwei":                   "über  zwei",
+	} {
+		dir := t.TempDir()
+		link, file, folder := filepath.Join(dir, name), filepath.Join(dir, name+".go"), filepath.Join(dir, name+"dir")
+		if err := os.Symlink("target", link); err != nil {
+			t.Skipf("this file system does not allow the name: %v", err)
+		}
+		if err := os.WriteFile(file, nil, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(folder, 0o000); err != nil {
+			t.Fatal(err)
+		}
+
+		want := fmt.Sprintf("warning: skipping symlink %[1]s/%[2]s\n"+
+			"warning: skipping %[2]s.go: failed to check generated status: open %[1]s/%[2]s.go: permission denied\n"+
+			"warning: skipping %[1]s/%[2]sdir: open %[1]s/%[2]sdir: permission denied\n", dir, shown)
+		if got := discoverStderr(t, dir); got != want {
+			t.Errorf("got:\n%q\nwant:\n%q", got, want)
+		}
+	}
+}
+
+// TestDiscover_GitIgnoreError checks the same for the path of a .gitignore that is unreadable.
+func TestDiscover_GitIgnoreError(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a file that cannot be read")
+	}
+	dir := filepath.Join(t.TempDir(), "a\x1b\nb")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skipf("this file system does not allow the name: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), nil, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewWalker().Discover(dir); err == nil || !strings.Contains(err.Error(), "/a\uFFFD\uFFFDb/.gitignore: permission denied") {
+		t.Errorf("error = %q, want the path in it printable", err)
+	}
+}
+
+// discoverStderr returns what Discover writes to stderr.
+func discoverStderr(t *testing.T, dir string) string {
+	t.Helper()
+	capture, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer capture.Close()
+	stderr := os.Stderr
+	os.Stderr = capture
+	defer func() { os.Stderr = stderr }()
+
+	if _, err := NewWalker().Discover(dir); err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	text, err := os.ReadFile(capture.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
 }

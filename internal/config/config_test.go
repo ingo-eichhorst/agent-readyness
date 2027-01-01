@@ -200,3 +200,33 @@ func TestValidate_NegativeThreshold(t *testing.T) {
 		t.Error("expected error for negative threshold")
 	}
 }
+
+// The file belongs to the scanned repository. Its text and the path of the repository must
+// not steer the terminal or fake a line.
+func TestLoadProjectConfig_PrintableErrors(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a\x1b[2J\nComposite 10")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skipf("this file system does not allow the name: %v", err)
+	}
+	const shownDir = "a\uFFFD[2J\uFFFDComposite 10"
+	for content, want := range map[string]string{
+		"version: \"\\e[2J\\nx\"\n":   "parse project config |: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `\uFFFD[2J\uFFFDx` into int",
+		"version: 99\n":               "invalid project config |: unsupported config version 99",
+		"architecture: {layer: []}\n": "invalid project config |: yaml: unmarshal errors:\n  line 1: field layer not found",
+	} {
+		file := filepath.Join(dir, ".arsrc.yml")
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadProjectConfig(dir, "")
+		want = strings.Replace(want, "|", strings.Replace(file, filepath.Base(dir), shownDir, 1), 1)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want %q", err, want)
+		}
+	}
+
+	_, err := LoadProjectConfig(dir, filepath.Join(dir, "gone.yml"))
+	if err == nil || strings.Count(err.Error(), shownDir) != 2 || strings.ContainsAny(err.Error(), "\x1b\n") {
+		t.Errorf("error = %q, want the path in it printable", err)
+	}
+}

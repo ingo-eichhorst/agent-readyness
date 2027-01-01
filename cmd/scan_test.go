@@ -3,10 +3,13 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 )
 
 func TestValidateProject_NonExistentDir(t *testing.T) {
@@ -468,4 +471,142 @@ func TestScanJSON_Architecture(t *testing.T) {
 			t.Errorf("%q: error %v with output %q, want %q and no output", config, err, out, want)
 		}
 	}
+}
+
+// The folder that is scanned can have a name that someone else chose.
+func TestValidateProject_PrintableErrors(t *testing.T) {
+	const name, shown = "a\x1b[2J\nb", "/a\uFFFD[2J\uFFFDb"
+	dir := filepath.Join(t.TempDir(), name)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skipf("this file system does not allow the name: %v", err)
+	}
+	file := filepath.Join(dir, name)
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		dir:                       "no recognized project found in: |" + shown + "\nSupported: ",
+		file:                      "not a directory: |" + shown + shown,
+		filepath.Join(dir, "x"):   "directory not found: |" + shown + "/x",
+		filepath.Join(file, name): "cannot access directory: stat |" + shown + shown + shown + ": not a directory",
+	} {
+		want = strings.Replace(want, "|", filepath.Dir(dir), 1)
+		if err := validateProject(path); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("error = %q, want %q", err, want)
+		}
+	}
+
+	if os.Getuid() == 0 {
+		return // root can read every folder
+	}
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o755)
+	want := "cannot read directory: open " + filepath.Dir(dir) + shown + ": permission denied"
+	if err := validateProject(dir); err == nil || err.Error() != want {
+		t.Errorf("error = %q, want %q", err, want)
+	}
+}
+
+// TestScan_HostileFileNames scans a repository of a stranger from end to end. The names must
+// not reach the terminal as they are, neither on stdout nor on stderr. The JSON output has
+// the real names.
+func TestScan_HostileFileNames(t *testing.T) {
+	const plain = "über  zwei.py"
+	hostile := []string{"b\x1b[2Jx.py", "c\nComposite 10.py", "d\u202eyp.exe.py"}
+	shown := []string{"b\uFFFD[2Jx.py", "c\uFFFDComposite 10.py", "d\uFFFDyp.exe.py"}
+	dir := t.TempDir()
+	for _, name := range append([]string{plain}, hostile...) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("def f(a):\n    return a\n"), 0o644); err != nil {
+			t.Skipf("this file system does not allow the name: %v", err)
+		}
+	}
+	if err := os.Symlink("gone", filepath.Join(dir, "link"+hostile[1])); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr := scanOutput(t, dir, "--verbose")
+	for _, name := range append([]string{plain}, shown...) {
+		if got := strings.Count(stdout, name); got < 3 {
+			t.Errorf("%q appears %d times, want it in the list of files and the two lists of functions", name, got)
+		}
+	}
+	if want := "link" + shown[1]; !strings.Contains(stderr, want) {
+		t.Errorf("stderr does not name the link %q:\n%q", want, stderr)
+	}
+	for _, text := range []string{stdout, stderr} {
+		if termtext.Lines(text) != text || strings.Contains(text, "\nComposite 10") {
+			t.Errorf("a name got through as it is:\n%q", text)
+		}
+	}
+
+	report, _ := scanOutput(t, dir, "--verbose", "--json")
+	for _, name := range hostile {
+		quoted, err := json.Marshal(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(report, string(quoted)) {
+			t.Errorf("the JSON output does not have the real name %s", quoted)
+		}
+	}
+}
+
+// The paths of the HTML report and of the baseline can lie in a folder of a stranger.
+func TestScan_HostileReportPath(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "a\x1b[2J\nComposite 10")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Skipf("this file system does not allow the name: %v", err)
+	}
+	stdout, _ := scanOutput(t, makeMinimalGoProject(t),
+		"--output-html", filepath.Join(folder, "r.html"), "--baseline", filepath.Join(folder, "gone.json"))
+	for _, want := range []string{"HTML report generated: ", "HTML report: ", "Warning: could not load baseline: "} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("want %q in:\n%s", want, stdout)
+		}
+	}
+	if termtext.Lines(stdout) != stdout || strings.Contains(stdout, "\nComposite 10") {
+		t.Errorf("a path got through as it is:\n%q", stdout)
+	}
+
+	resetScanFlags()
+	defer resetScanFlags()
+	rootCmd.SetOut(&bytes.Buffer{})
+	rootCmd.SetArgs([]string{"scan", makeMinimalGoProject(t), "--no-llm", "--output-html", filepath.Join(folder, "gone", "r.html")})
+	if err := rootCmd.Execute(); err == nil || !strings.Contains(err.Error(), "/a\uFFFD[2J\uFFFDComposite 10/gone/r.html") {
+		t.Errorf("error = %q, want the path in it printable", err)
+	}
+}
+
+// scanOutput returns what a scan writes to stdout and to stderr. Some warnings go to
+// os.Stderr directly, so a file takes its place.
+func scanOutput(t *testing.T, dir string, flags ...string) (string, string) {
+	t.Helper()
+	resetScanFlags()
+	defer resetScanFlags()
+	capture, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer capture.Close()
+	realStderr := os.Stderr
+	os.Stderr = capture
+	log.SetOutput(capture)
+	defer func() {
+		os.Stderr = realStderr
+		log.SetOutput(realStderr)
+	}()
+	var stdout bytes.Buffer
+	rootCmd.SetOut(&stdout)
+	rootCmd.SetErr(capture)
+	rootCmd.SetArgs(append([]string{"scan", dir, "--no-llm"}, flags...))
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	stderr, err := os.ReadFile(capture.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stdout.String(), string(stderr)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/fatih/color"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/recommend"
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -58,7 +59,7 @@ func RenderSummary(w io.Writer, result *types.ScanResult, analysisResults []*typ
 // renderSummaryHeader prints the scan header and separator.
 func renderSummaryHeader(w io.Writer, result *types.ScanResult) {
 	bold := color.New(color.Bold)
-	bold.Fprintf(w, "ARS Scan: %s\n", result.RootDir)
+	bold.Fprintf(w, "ARS Scan: %s\n", termtext.Name(result.RootDir))
 	fmt.Fprintln(w, "────────────────────────────────────────")
 }
 
@@ -110,7 +111,7 @@ func renderVerboseFileList(w io.Writer, result *types.ScanResult, verbose bool) 
 		if f.Class == types.ClassExcluded && f.ExcludeReason != "" {
 			suffix = fmt.Sprintf(" (%s)", f.ExcludeReason)
 		}
-		fmt.Fprintf(w, "  [%s] %s%s\n", tag, f.RelPath, suffix)
+		fmt.Fprintf(w, "  [%s] %s%s\n", tag, termtext.Name(f.RelPath), suffix)
 	}
 }
 
@@ -365,7 +366,7 @@ func formatCycleGroup(group []string) string {
 	if len(group) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d modules: %s", len(group), strings.Join(group, ", "))
+	return fmt.Sprintf("%d modules: %s", len(group), termtext.Name(strings.Join(group, ", ")))
 }
 
 // RenderBadge prints the shields.io badge markdown to w.

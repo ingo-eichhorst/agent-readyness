@@ -1,9 +1,14 @@
 package c7
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 )
 
 func TestCreateWorkspace_NonGitDir(t *testing.T) {
@@ -79,5 +84,42 @@ func TestCreateWorkspace_WithGitRepo(t *testing.T) {
 		if _, err := os.Stat(workDir); !os.IsNotExist(err) {
 			t.Errorf("worktree dir %q still exists after cleanup", workDir)
 		}
+	}
+}
+
+// The path of the repository and the output of git are not trusted.
+func TestCreateWorkspace_PrintableWarnings(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a\x1b[2J\nb")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skipf("this file system does not allow the name: %v", err)
+	}
+	var out bytes.Buffer
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+
+	if _, _, err := createWorkspace(dir); err != nil {
+		t.Fatal(err)
+	}
+	// Now it looks like a repository, but this git fails with a message of two lines.
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf 'Preparing\\nfatal: c\\033[2J\\n'\nexit 128\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, _, err := createWorkspace(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{"/a\uFFFD[2J\uFFFDb is not a git repository", "Output: Preparing fatal: c\uFFFD[2J\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("want %q in:\n%q", want, out.String())
+		}
+	}
+	if got := out.String(); termtext.Lines(got) != got || strings.Count(got, "\n") != 2 {
+		t.Errorf("want two printable lines, got:\n%q", got)
 	}
 }

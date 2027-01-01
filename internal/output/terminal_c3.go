@@ -6,6 +6,7 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -65,7 +66,8 @@ func renderC3(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 			fmt.Fprintln(w)
 			bold.Fprintln(w, "  Dead exports:")
 			for _, de := range m.DeadExports {
-				fmt.Fprintf(w, "    %s %s.%s  (%s:%d)\n", de.Kind, de.Package, de.Name, de.File, de.Line)
+				fmt.Fprintf(w, "    %s %s.%s  (%s:%d)\n",
+					de.Kind, termtext.Name(de.Package), termtext.Name(de.Name), termtext.Name(de.File), de.Line)
 			}
 		}
 	}

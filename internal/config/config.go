@@ -12,6 +12,7 @@ import (
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/mmi"
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 )
 
 // maxWeight is far above any sensible weight. Near the limit of float64 the product of
@@ -65,24 +66,25 @@ func LoadProjectConfig(dir string, explicitPath string) (*ProjectConfig, error) 
 		}
 	}
 
+	shownPath := termtext.Name(configPath)
 	data, err := os.ReadFile(configPath)
 	if err != nil {
-		return nil, fmt.Errorf("read project config %s: %w", configPath, err)
+		return nil, fmt.Errorf("read project config %s: %s", shownPath, termtext.Name(err.Error()))
 	}
 
 	cfg := &ProjectConfig{}
 	// Unknown keys are ignored here, so that no existing file stops working.
 	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return nil, fmt.Errorf("parse project config %s: %w", configPath, err)
+		return nil, fmt.Errorf("parse project config %s: %w", shownPath, termtext.YAMLError(err))
 	}
 
 	if err := cfg.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid project config %s: %w", configPath, err)
+		return nil, fmt.Errorf("invalid project config %s: %w", shownPath, err)
 	}
 
 	// Unknown keys in the `architecture` block are an error.
 	if cfg.Architecture, err = mmi.ReadModel(data); err != nil {
-		return nil, fmt.Errorf("invalid project config %s: %w", configPath, err)
+		return nil, fmt.Errorf("invalid project config %s: %w", shownPath, err)
 	}
 
 	return cfg, nil

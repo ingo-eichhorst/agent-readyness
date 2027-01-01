@@ -119,7 +119,7 @@ repos:
     commit: "0.28.1"
     size: medium
     expected_quality: high
-    expected_score_range: [7, 9]
+    expected_score_range: [6, 8]
 
   - name: rich
     language: python

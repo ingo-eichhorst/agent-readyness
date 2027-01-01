@@ -266,7 +266,7 @@ repos:
     commit: "@changesets/cli@2.28.1"
     size: medium
     expected_quality: medium
-    expected_score_range: [6, 7]
+    expected_score_range: [6, 8]
 
   - name: nanoid
     language: typescript

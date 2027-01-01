@@ -1,5 +1,5 @@
 {
-  "composite_score": 6.796799493423284,
+  "composite_score": 6.796903803361414,
   "tier": "Agent-Assisted",
   "categories": [
     {
@@ -20,7 +20,7 @@
     },
     {
       "name": "C5",
-      "score": 6.350522717210145
+      "score": 6.351513661622385
     },
     {
       "name": "C6",

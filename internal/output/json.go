@@ -34,7 +34,7 @@ type jsonRepoMetadata struct {
 // jsonCategory represents a scoring category in JSON output.
 type jsonCategory struct {
 	Name      string       `json:"name"`
-	Score     float64      `json:"score"`     // -1.0 when unavailable
+	Score     float64      `json:"score"` // -1.0 when unavailable
 	Weight    float64      `json:"weight"`
 	Available bool         `json:"available"` // whether category is available
 	SubScores []jsonMetric `json:"sub_scores"`

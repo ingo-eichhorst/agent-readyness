@@ -171,6 +171,7 @@ func TestAnalyze_Patterns(t *testing.T) {
 		`top/a.py:0 1 uses bottom/c.py: the file is not in the interface of pattern "bottom"`)
 	for _, id := range []string{"1.1.1", "1.1.2", "1.1.3", "1.1.4", "1.2.1", "2.1.1", "2.1.2"} {
 		assertStatus(t, got[id], types.MMIMissing)
+		assertEvidence(t, got[id]) // 1.2.1 is about modules and layers, not about patterns
 	}
 }
 
@@ -196,11 +197,14 @@ func TestAnalyze_Balance(t *testing.T) {
 func TestAnalyze_Interfaces(t *testing.T) {
 	graph := graphOf("10 a/x.py b/api.py b/inner.py a/y.py", "10 a/y.py c/z.py", "10 b/api.py b/inner.py",
 		"10 b/inner.py c/z.py", "10 c/z.py", "10 main.py b/inner.py")
-	const modules = "  modules:\n  - {name: a, match: [/a/**]}\n  - {name: b, match: [/b/**], interface: [/b/api.py]}\n"
+	const modules = "  modules:\n  - {name: a, match: [/a/**], uses: [b, c]}\n  - {name: b, match: [/b/**], interface: [/b/api.py]}\n"
 
 	got := analyzeWith(t, modules+"  - {name: c, match: [/c/**], interface: [/c/**]}\n", graph)
 	assertMeasured(t, got["1.2.1"], 25, 0, 1, 4) // nobody uses a, so it needs no interface
 	assertEvidence(t, got["1.2.1"], `a/x.py:0 1 uses b/inner.py: the file is not in the interface of module "b"`)
+	// 2.1.2 is about uses alone, or the same relation would count against both criteria.
+	assertMeasured(t, got["2.1.2"], 25, 0, 1, 4)
+	assertEvidence(t, got["2.1.2"], `b/inner.py:0 1 uses c/z.py: module "b" does not list "c" under uses`)
 
 	// c is used and has no interface: the rest must not pass for the whole.
 	got = analyzeWith(t, modules+"  - {name: c, match: [/c/**]}\n", graph)

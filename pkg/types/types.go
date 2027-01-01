@@ -129,8 +129,9 @@ type C1Metrics struct {
 	AfferentCoupling     map[string]int // pkg path -> incoming dep count
 	EfferentCoupling     map[string]int // pkg path -> outgoing dep count
 	DuplicationRate      float64        // percentage 0-100
-	DuplicatedBlocks     []DuplicateBlock
-	Functions            []FunctionMetric // per-function detail
+	// DuplicatedBlocks holds only the longest few per language, for the evidence.
+	DuplicatedBlocks []DuplicateBlock
+	Functions        []FunctionMetric // per-function detail
 }
 
 // IsCategoryMetrics marks C1Metrics as a CategoryMetrics implementation.

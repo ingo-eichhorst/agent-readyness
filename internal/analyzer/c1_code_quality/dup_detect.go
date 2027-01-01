@@ -35,16 +35,7 @@ func extractClassedFuncName(node *tree_sitter.Node, content []byte, className st
 const (
 	dupHashMaxDepth    = 5
 	dupHashMaxChildren = 10
-	toPercent          = 100.0
 )
-
-// dupSeq represents a hashed statement sequence for duplication detection.
-type dupSeq struct {
-	hash      uint64
-	file      string
-	startLine int
-	endLine   int
-}
 
 // langDupConfig holds language-specific configuration for duplication detection.
 type langDupConfig struct {
@@ -62,10 +53,7 @@ type langDupConfig struct {
 // Language-specific behavior is controlled by cfg.
 func treeAnalyzeDuplication(files []*parser.ParsedTreeSitterFile, cfg langDupConfig) ([]types.DuplicateBlock, float64) {
 	sequences, totalLines := treeCollectAllDupSequences(files, cfg)
-	groups := groupByHash(sequences, func(s dupSeq) uint64 { return s.hash })
-	blocks, duplicatedLines := treeFindDuplicateBlocks(groups)
-	rate := treeCalculateDuplicationRate(duplicatedLines, totalLines)
-	return blocks, rate
+	return findDuplicates(sequences, totalLines, dupMaxBlocks)
 }
 
 // collectAllDupSequences collects all hashed sequences from all files.
@@ -78,88 +66,6 @@ func treeCollectAllDupSequences(files []*parser.ParsedTreeSitterFile, cfg langDu
 		treeCollectDupSequences(root, f.RelPath, f.Content, dupMinStatements, dupMinLines, cfg, &sequences)
 	}
 	return sequences, totalLines
-}
-
-// groupByHash puts sequences with the same hash into one group. Groups come in the
-// order of their first sequence, so that the blocks found in them keep the order of
-// the source in every run. Shared by the Go, Python and TypeScript analyzers.
-func groupByHash[T any](sequences []T, hashOf func(T) uint64) [][]T {
-	position := make(map[uint64]int)
-	var groups [][]T
-	for _, seq := range sequences {
-		i, seen := position[hashOf(seq)]
-		if !seen {
-			i = len(groups)
-			position[hashOf(seq)] = i
-			groups = append(groups, nil)
-		}
-		groups[i] = append(groups[i], seq)
-	}
-	return groups
-}
-
-// findDuplicateBlocks finds duplicate blocks from grouped sequences.
-func treeFindDuplicateBlocks(groups [][]dupSeq) ([]types.DuplicateBlock, map[string]map[int]bool) {
-	var blocks []types.DuplicateBlock
-	duplicatedLines := make(map[string]map[int]bool)
-	for _, group := range groups {
-		if len(group) < 2 {
-			continue
-		}
-		treeProcessDuplicateGroup(group, &blocks, duplicatedLines)
-	}
-	return blocks, duplicatedLines
-}
-
-// processDuplicateGroup processes a group of duplicate sequences.
-func treeProcessDuplicateGroup(group []dupSeq, blocks *[]types.DuplicateBlock, duplicatedLines map[string]map[int]bool) {
-	for i := 0; i < len(group); i++ {
-		for j := i + 1; j < len(group); j++ {
-			a, b := group[i], group[j]
-			if treeSequencesOverlap(a, b) {
-				continue
-			}
-			*blocks = append(*blocks, types.DuplicateBlock{
-				FileA:     a.file,
-				StartA:    a.startLine,
-				EndA:      a.endLine,
-				FileB:     b.file,
-				StartB:    b.startLine,
-				EndB:      b.endLine,
-				LineCount: a.endLine - a.startLine + 1,
-			})
-			treeMarkDuplicatedLines([]dupSeq{a, b}, duplicatedLines)
-		}
-	}
-}
-
-// sequencesOverlap checks if two sequences overlap in the same file.
-func treeSequencesOverlap(a, b dupSeq) bool {
-	return a.file == b.file && a.startLine < b.endLine && b.startLine < a.endLine
-}
-
-// markDuplicatedLines marks lines as duplicated in the tracking map.
-func treeMarkDuplicatedLines(seqs []dupSeq, duplicatedLines map[string]map[int]bool) {
-	for _, s := range seqs {
-		if duplicatedLines[s.file] == nil {
-			duplicatedLines[s.file] = make(map[int]bool)
-		}
-		for l := s.startLine; l <= s.endLine; l++ {
-			duplicatedLines[s.file][l] = true
-		}
-	}
-}
-
-// calculateDuplicationRate calculates the duplication rate as a percentage.
-func treeCalculateDuplicationRate(duplicatedLines map[string]map[int]bool, totalLines int) float64 {
-	dupLineCount := 0
-	for _, lines := range duplicatedLines {
-		dupLineCount += len(lines)
-	}
-	if totalLines > 0 {
-		return float64(dupLineCount) / float64(totalLines) * toPercent
-	}
-	return 0
 }
 
 // collectDupSequences walks the AST collecting hashed statement sequences from block nodes.

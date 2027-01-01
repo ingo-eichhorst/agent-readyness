@@ -2,6 +2,7 @@ package mmi
 
 import (
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -220,20 +221,48 @@ func TestRating(t *testing.T) {
 // not 10.000000000000002.
 func TestEvaluate_Limits(t *testing.T) {
 	tests := []struct {
-		name    string
-		results map[string]Result
-		want    Index
+		name      string
+		results   map[string]Result
+		low, high float64
+		covered   float64
+		complete  bool
 	}{
-		{"all criteria at 10", allScored(10), Index{Low: 10, High: 10, WeightCovered: 1, Complete: true}},
-		{"all criteria at 0", allScored(0), Index{Low: 0, High: 0, WeightCovered: 1, Complete: true}},
-		{"no criteria", nil, Index{Low: 0, High: 10, WeightCovered: 0, Complete: false}},
+		{"all criteria at 10", allScored(10), 10, 10, 1, true},
+		{"all criteria at 0", allScored(0), 0, 0, 1, true},
+		{"no criteria", nil, 0, 10, 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Evaluate(tt.results); got != tt.want {
-				t.Errorf("got %+v, want %+v", got, tt.want)
+			want := Index{Low: tt.low, High: tt.high, WeightCovered: tt.covered, Complete: tt.complete}
+			for range Sections {
+				want.Sections = append(want.Sections, SectionScore{tt.low, tt.high, tt.complete})
+			}
+			if got := Evaluate(tt.results); !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// TestEvaluate_Sections checks the averages of the worked example in issue #94, section 9.
+// Section 1.1 has four of six scores, and nothing is known about 1.2 and 3.
+func TestEvaluate_Sections(t *testing.T) {
+	want := map[string]SectionScore{
+		"1.1": {24.0 / 6, 44.0 / 6, false},
+		"1.2": {0, 10, false},
+		"1.3": {6.5, 6.5, true},
+		"2.1": {5, 5, true},
+		"2.2": {10, 10, true},
+		"3":   {0, 10, false},
+	}
+	got := Evaluate(measure(t, codeOnly, withModel)).Sections
+	if len(got) != len(Sections) {
+		t.Fatalf("got %d sections, want %d", len(got), len(Sections))
+	}
+	for i, section := range Sections {
+		if got[i] != want[section.ID] {
+			t.Errorf("section %s = %+v, want %+v", section.ID, got[i], want[section.ID])
+		}
 	}
 }
 

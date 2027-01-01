@@ -14,6 +14,7 @@ import (
 	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer"
 	"github.com/ingo-eichhorst/agent-readyness/internal/discovery"
 	"github.com/ingo-eichhorst/agent-readyness/internal/metadata"
+	"github.com/ingo-eichhorst/agent-readyness/internal/mmi"
 	"github.com/ingo-eichhorst/agent-readyness/internal/output"
 	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
 	"github.com/ingo-eichhorst/agent-readyness/internal/recommend"
@@ -51,6 +52,8 @@ type pipeline struct {
 	debugDir     string              // directory for C7 response persistence and replay
 	langs        []types.Language    // detected project languages
 	repoMeta     *types.RepoMetadata // collected repository metadata
+	mmiReport    *types.MMIReport    // architecture score, separate from scored
+	goUnread     bool                // the Go packages could not be loaded
 }
 
 // New creates a Pipeline with GoPackagesParser, all analyzers, and a scorer.
@@ -200,6 +203,7 @@ func (p *pipeline) Run(dir string) error {
 
 	p.injectGoPackages(pkgs)
 	p.runAnalyzers(targets)
+	p.mmiReport = p.measureMMI(dir)
 	recs := p.scoreAndRecommend(dir)
 
 	if err := p.renderOutput(result, recs); err != nil {
@@ -248,6 +252,7 @@ func (p *pipeline) discoverAndParse(dir string) (*types.ScanResult, []*types.Ana
 	if hasGo {
 		p.onProgress("parse", "Parsing Go packages...")
 		pkgs, err = p.parser.Parse(dir)
+		p.goUnread = err != nil
 		if err != nil {
 			fmt.Fprintf(p.statusWriter, "Warning: Go parsing error: %v\n", err)
 		}
@@ -308,6 +313,15 @@ func (p *pipeline) runAnalyzers(targets []*types.AnalysisTarget) {
 	p.results = analysisResults
 }
 
+// measureMMI rates the architecture. If the Go packages could not be loaded, every
+// criterion is missing: the other languages must not pass for the whole code.
+func (p *pipeline) measureMMI(dir string) *types.MMIReport {
+	if p.goUnread {
+		return mmi.Analyze(dir, nil)
+	}
+	return mmi.Analyze(dir, p.results)
+}
+
 func (p *pipeline) scoreAndRecommend(dir string) []recommend.Recommendation {
 	p.onProgress("score", "Computing scores...")
 	scored, err := p.scorer.Score(p.results)
@@ -334,7 +348,7 @@ func (p *pipeline) renderOutput(result *types.ScanResult, recs []recommend.Recom
 	p.onProgress("render", "Generating output...")
 	if p.jsonOutput {
 		if p.scored != nil {
-			report := output.BuildJSONReport(p.scored, recs, p.verbose, p.badgeOutput, p.repoMeta)
+			report := output.BuildJSONReport(p.scored, recs, p.verbose, p.badgeOutput, p.repoMeta, p.mmiReport)
 			if err := output.RenderJSON(p.writer, report); err != nil {
 				return fmt.Errorf("render JSON: %w", err)
 			}

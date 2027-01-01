@@ -108,8 +108,15 @@ type Result struct {
 // are missing. Low == High only when every applicable criterion has a score.
 type Index struct {
 	Low, High     float64
-	WeightCovered float64 // weight of the sections with a known average, 0 to 1
-	Complete      bool    // true when Low is the MMI, false when there is only a range
+	WeightCovered float64        // weight of the sections with a known average, 0 to 1
+	Complete      bool           // true when Low is the MMI, false when there is only a range
+	Sections      []SectionScore // one for each entry of Sections, in the same order
+}
+
+// SectionScore is the average of one section. Low and High bound it in the same way.
+type SectionScore struct {
+	Low, High float64
+	Complete  bool // true when Low is the average
 }
 
 // Evaluate averages the scores of each section and adds up the weighted sections.
@@ -118,29 +125,42 @@ type Index struct {
 func Evaluate(results map[string]Result) Index {
 	idx := Index{Complete: true}
 	for _, section := range Sections {
-		sum, missing, applicable := 0.0, 0, 0
-		for _, id := range section.Criteria {
-			switch result := results[id]; result.Status {
-			case Scored:
-				sum += result.Score
-				applicable++
-			case Missing:
-				missing++
-				applicable++
-			}
+		sum, missing, count := tally(section, results)
+		score := SectionScore{
+			Low:      sum / count,
+			High:     (sum + maxScore*missing) / count,
+			Complete: missing == 0,
 		}
-		if applicable == 0 {
-			// The book has no rule for dropping a whole section: treat it as unknown.
-			missing, applicable = 1, 1
-		}
-		count := float64(applicable)
+		idx.Sections = append(idx.Sections, score)
+
+		// Weighting the sum before the division keeps a perfect system at exactly 10.
 		idx.Low += section.Weight * sum / count
-		idx.High += section.Weight * (sum + maxScore*float64(missing)) / count
-		if missing > 0 {
+		idx.High += section.Weight * (sum + maxScore*missing) / count
+		if !score.Complete {
 			idx.Complete = false
 			continue
 		}
 		idx.WeightCovered += section.Weight
 	}
 	return idx
+}
+
+// tally adds up the scores of a section and counts its criteria: those without a score
+// and all that apply.
+func tally(section Section, results map[string]Result) (sum, missing, applicable float64) {
+	for _, id := range section.Criteria {
+		switch result := results[id]; result.Status {
+		case Scored:
+			sum += result.Score
+			applicable++
+		case Missing:
+			missing++
+			applicable++
+		}
+	}
+	if applicable == 0 {
+		// The book has no rule for dropping a whole section: treat it as unknown.
+		return 0, 1, 1
+	}
+	return sum, missing, applicable
 }

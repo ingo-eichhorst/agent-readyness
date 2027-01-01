@@ -297,7 +297,7 @@ Agent Readiness Score evaluates your codebase across **7 research-backed categor
 <td>
 • Directory depth<br/>
 • Module coupling<br/>
-• Circular dependencies<br/>
+• Share of modules in circular dependencies<br/>
 • Dead code detection
 </td>
 </tr>
@@ -362,7 +362,7 @@ Agent Readiness Score evaluates your codebase across **7 research-backed categor
 
 The **Modularity Maturity Index (MMI)** rates from 0 to 10 how well people can understand and change a codebase: modularity (45%), hierarchy (30%) and pattern consistency (25%), from 22 criteria. Carola Lilienthal is the author of the index, its criteria, weights and limits ([sources](#sources-of-the-mmi)). ARS calculates it next to the seven categories.
 
-- **It is not part of the composite score.** It changes no category score, no tier and no recommendation.
+- **It is not part of the composite score.** It changes no category score, no tier and no recommendation. C3 only borrows the limits of one criterion: `modules_in_cycles_pct`, the share of modules in cycles, uses those of 2.2.1 with lines between them.
 - **Most projects get a range and not a single value.** ARS can measure 8 of the 22 criteria from the code alone, and they complete 25% of the weight. Nine more need a description of the intended architecture. Five are questions that only people can answer. A single value appears when every criterion that applies has a score. Until then the report shows the lowest and the highest possible value, and what is missing.
 - **Where you see it:** always in the JSON output (`mmi`). In the terminal and in the HTML report only if `.arsrc.yml` has an `architecture` block, or with `--verbose`. In the terminal, `--verbose` also names the files behind each criterion.
 
@@ -454,7 +454,7 @@ The book leaves some definitions open. These are the choices of ARS:
 
 - **Large, long and complex (1.3):** the book measures a large class per file, from 1,000 lines on. For the others it gives a range: 40 to 50 executable lines for a method, 5 to 40 classes for a package, and a maximum complexity somewhere between 10 and 20. ARS takes the upper end and counts comments and blank lines too.
 - **Classes and packages per cycle (2.2.3, 2.2.4):** the largest cycle, not the average.
-- **Class:** in Go a named type with its methods, in Python and TypeScript a file. Cycles between free Go functions are therefore invisible.
+- **Class:** in Go a named type with its methods, in Python and TypeScript a file. Cycles between free Go functions are therefore invisible. Without `ignore_cycles`, 2.2.1 and `modules_in_cycles_pct` in C3 are the same number for Python and TypeScript. For Go they can differ, because a module in C3 is a package.
 - **Package:** a folder.
 - **Relation:** a file that uses a file of another module, layer or pattern. Uses inside a block do not count.
 - **Does not apply:** a share of nothing, or the balance of a single module, leaves the average of its section. If nothing in a section applies, there is no single value.

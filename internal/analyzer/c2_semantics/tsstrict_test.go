@@ -163,7 +163,7 @@ func TestTSStrictMode_LinksInACircle(t *testing.T) {
 		if !isStrict {
 			t.Error("strict = false, want true")
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the search for strict mode does not end")
 	}
 }

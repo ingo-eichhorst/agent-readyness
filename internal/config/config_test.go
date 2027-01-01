@@ -235,8 +235,8 @@ func TestLoadProjectConfig_PrintableErrors(t *testing.T) {
 // believing that circular_deps is a metric.
 func TestProjectConfig_RenamedMetrics(t *testing.T) {
 	for content, want := range map[string][]string{
-		"metrics:\n  circular_deps: {enabled: false}\n  dead_exports: {enabled: false}\n": {`The entry under "metrics" has no effect`},
-		"scoring:\n  weights: {circular_deps: 0.5, C3: 0.3}\n":                            {`The entry under "scoring.weights" has no effect`},
+		"metrics:\n  circular_deps: {enabled: false}\n  dead_exports: {enabled: false}\n": {`ARS does not apply the block "metrics", so the entry has no effect under either name`},
+		"scoring:\n  weights: {circular_deps: 0.5, C3: 0.3}\n":                            {`"scoring.weights" takes only categories such as C3, so the entry has no effect under either name`},
 		"metrics:\n  modules_in_cycles_pct: {enabled: true}\n":                            nil,
 	} {
 		file := filepath.Join(t.TempDir(), ".arsrc.yml")

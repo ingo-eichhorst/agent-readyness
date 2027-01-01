@@ -50,12 +50,19 @@ func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.Anal
 	}
 
 	metrics.Graph = arstypes.NewCodeGraph()
-	complete := true
+	complete, cyclesKnown := true, true
 	for _, target := range targets {
-		complete = a.analyzeTarget(target, metrics) && complete
+		if !a.analyzeTarget(target, metrics) {
+			complete = false
+			// Files that could not be read can hide a cycle. Go packages cannot.
+			cyclesKnown = cyclesKnown && target.Language == arstypes.LangGo
+		}
 	}
 	if !complete {
 		metrics.Graph = nil // a part of the code must not pass for the whole
+	}
+	if !cyclesKnown {
+		metrics.ModuleCount = 0
 	}
 
 	return &arstypes.AnalysisResult{
@@ -123,11 +130,13 @@ func mergeDepthMetrics(metrics *arstypes.C3Metrics, maxDepth int, avgDepth float
 	}
 }
 
-// mergeCycleDeps appends the groups of files that depend on each other and counts all
-// files. The graph lists only files that import others, so it does not know their number.
+// mergeCycleDeps adds the groups of files that depend on each other, largest first across
+// all languages, and counts all files. The graph lists only files that import others, so
+// it does not know their number.
 func mergeCycleDeps(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, srcFileCount int) {
 	cycles := detectCircularDeps(graph)
 	metrics.CircularDeps = append(metrics.CircularDeps, cycles...)
+	slices.SortStableFunc(metrics.CircularDeps, func(a, b []string) int { return len(b) - len(a) })
 	metrics.ModuleCount += srcFileCount
 }
 

@@ -177,13 +177,23 @@ func TestC3_CodeGraphUnreadable(t *testing.T) {
 	if err := os.Remove(targets[0].Files[0].Path); err != nil {
 		t.Fatal(err)
 	}
-	if graph := analyzeC3(t, targets).Graph; graph != nil {
-		t.Errorf("Graph = %+v, want nil", graph)
+	metrics := analyzeC3(t, targets)
+	if metrics.Graph != nil {
+		t.Errorf("Graph = %+v, want nil", metrics.Graph)
+	}
+	if _, pct, ok := metrics.ModulesInCycles(); ok {
+		t.Errorf("modules in cycles = %v%%, want no share: the missing file could be in a cycle", pct)
 	}
 
 	goOnly := []*types.AnalysisTarget{{Language: types.LangGo, Files: []types.SourceFile{{RelPath: "a.go"}}}}
 	if graph := analyzeC3(t, goOnly).Graph; graph != nil {
 		t.Errorf("Graph = %+v, want nil without the parsed packages", graph)
+	}
+
+	// Go packages that are missing cannot hide an import cycle.
+	metrics = analyzeC3(t, append(goOnly, project{"a.py": "import b\n", "b.py": "import a\n", "c.py": "", "d.py": ""}.targets(t)...))
+	if _, pct, ok := metrics.ModulesInCycles(); metrics.Graph != nil || !ok || pct != 50 {
+		t.Errorf("modules in cycles = %v%% (known: %v), want 50%% of the Python files", pct, ok)
 	}
 }
 

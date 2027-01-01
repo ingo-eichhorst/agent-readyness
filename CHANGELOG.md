@@ -24,10 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - The `version` of the JSON output is `"4"` instead of `"3"`, because of the new `mmi` object. All other fields stay as they are
 - C3 scores circular dependencies by the share of modules in cycles. `modules_in_cycles_pct` replaces `circular_deps`, the number of cycles, and keeps its weight of 25%. Scores can move in both directions: a large tangle now costs more, a few small cycles in a large project cost less (#77)
-  - A module is a file in Python and TypeScript and a package in Go. The modules of all languages count together. Without any module the metric is not available
+  - A module is a file in Python and TypeScript and a package in Go. The modules of all languages count together. Without any module, or if a Python or TypeScript file could not be read, the metric is not available
   - 0% scores 10, 2.5% scores 9, 10% scores 6, and from 22.5% on it scores 1, with lines between them. These are the limits of criterion 2.2.1 of the MMI by Carola Lilienthal
   - In a small project a cycle weighs a lot: 2 of 8 files are 25%. So the terminal shows the numbers behind the share, and the evidence names the largest groups of modules that depend on each other, each with its size, the number of all modules and its first members. `--verbose` lists all members
-  - `.arsrc.yml` with the old name gets a warning with the new one. The entry never had an effect
+  - `.arsrc.yml` with the old name gets a warning with the new one. Such an entry never had an effect, and it has none under the new name either
 - `modules_in_cycles_pct` and `module_fanout_avg` name Python and TypeScript files by their path (`pkg/a.py`, `src/a.ts`) and not by their module name (`pkg.a`, `src/a`)
 
 ### Fixed

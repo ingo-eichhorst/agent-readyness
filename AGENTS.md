@@ -480,8 +480,8 @@ Key files to know:
 - Example: C7's `overall_score` deprecated in favor of M1-M5
 
 ### Modules in Cycles (C3)
-- `modules_in_cycles_pct` is the share of modules in import cycles, in percent. A module is a file in Python and TypeScript and a package in Go. All languages count together, and without any module the metric is not available
-- It replaced `circular_deps`, the number of groups. A scoring config with the old name is an error, `.arsrc.yml` with the old name gets a warning (`RenamedMetric` in `internal/scoring/config.go`)
+- `modules_in_cycles_pct` is the share of modules in import cycles, in percent. A module is a file in Python and TypeScript and a package in Go. All languages count together, and without any module the metric is not available. Neither is it if a Python or TypeScript file could not be read, because that file could hide a cycle
+- It replaced `circular_deps`, the number of groups. `.arsrc.yml` with the old name gets a warning. `scoring.LoadConfig` returns an error for it, but no command loads such a file today (`RenamedMetric` in `internal/scoring/config.go`)
 - Its breakpoints are the limits of criterion 2.2.1 in `internal/mmi/score.go`, with lines between them. A test compares the two
 
 ### Modularity Maturity Index (MMI)

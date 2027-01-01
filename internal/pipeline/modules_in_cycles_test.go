@@ -70,7 +70,7 @@ func TestRun_ModulesInCycles(t *testing.T) {
 		{"Python", pythonCycle, 50, []string{"2 of 4 modules depend on each other: pkg/a.py, pkg/b.py"}, true, 50},
 		{"TypeScript", typescriptCycle, 50, []string{"3 of 6 modules depend on each other: src/a.ts, src/b.ts, src/c.ts"}, true, 50},
 		{"Python and TypeScript", joined(pythonCycle, typescriptCycle), 50,
-			[]string{"2 of 10 modules depend on each other: pkg/a.py, pkg/b.py", "3 of 10 modules depend on each other: src/a.ts, src/b.ts, src/c.ts"}, true, 50},
+			[]string{"3 of 10 modules depend on each other: src/a.ts, src/b.ts, src/c.ts", "2 of 10 modules depend on each other: pkg/a.py, pkg/b.py"}, true, 50},
 		{"Go", goTypeCycle, 0, nil, false, 100},
 		// Two Go packages and four Python files.
 		{"Go and Python", joined(goTypeCycle, pythonCycle), 100. * 2 / 6, []string{"2 of 6 modules depend on each other: pkg/a.py, pkg/b.py"}, false, 100. * 4 / 6},

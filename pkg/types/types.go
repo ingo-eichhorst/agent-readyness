@@ -143,7 +143,7 @@ type C3Metrics struct {
 	AvgDirectoryDepth float64
 	ModuleFanout      MetricSummary  // avg refs per module
 	CircularDeps      [][]string     // groups of packages or files that depend on each other, members sorted
-	ModuleCount       int            // all packages (Go) and files (Python, TypeScript) in which CircularDeps was searched
+	ModuleCount       int            // all packages (Go) and files (Python, TypeScript) in which CircularDeps was searched; 0 if there are none or files could not be read
 	ImportComplexity  *MetricSummary // avg relative path segments; nil if not measured (only Go is)
 	DeadExports       []DeadExport   // unreferenced exported symbols
 	Graph             *CodeGraph     // nil if the files of a language could not be read
@@ -153,7 +153,7 @@ type C3Metrics struct {
 func (*C3Metrics) IsCategoryMetrics() {}
 
 // ModulesInCycles returns how many modules are in a group of CircularDeps, and their share
-// of all modules in percent. Without any module there is no share, and ok is false.
+// of all modules in percent. If ModuleCount is 0 there is no share, and ok is false.
 func (m *C3Metrics) ModulesInCycles() (count int, pct float64, ok bool) {
 	if m.ModuleCount == 0 {
 		return 0, 0, false

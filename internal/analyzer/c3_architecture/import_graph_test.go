@@ -639,6 +639,19 @@ func TestC3_ModuleCount(t *testing.T) {
 	}
 }
 
+// The evidence names the first groups, so the largest have to come first in every language.
+func TestC3_LargestGroupsFirst(t *testing.T) {
+	files := project{"ts/a.ts": "import './b'\n", "ts/b.ts": "import './c'\n", "ts/c.ts": "import './a'\n"}
+	for pair := range 6 {
+		files[fmt.Sprintf("py/x%d.py", pair)] = fmt.Sprintf("from . import y%d\n", pair)
+		files[fmt.Sprintf("py/y%d.py", pair)] = fmt.Sprintf("from . import x%d\n", pair)
+	}
+	groups := files.analyze(t).CircularDeps
+	if want := []string{"ts/a.ts", "ts/b.ts", "ts/c.ts"}; len(groups) != 7 || !reflect.DeepEqual(groups[0], want) {
+		t.Errorf("CircularDeps = %v, want 7 groups with %v first", groups, want)
+	}
+}
+
 // TestC3_SameResultEveryRun scans a project where ties and several groups leave room
 // for the random order of Go maps.
 func TestC3_SameResultEveryRun(t *testing.T) {

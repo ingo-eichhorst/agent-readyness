@@ -51,7 +51,7 @@ func c3ModuleFanoutEvidence(evidence map[string][]types.EvidenceItem, m *types.C
 }
 
 // c3ModulesInCyclesEvidence adds evidence for the first N groups of modules that depend
-// on each other, which are the largest ones of a language.
+// on each other, which are the largest ones.
 func c3ModulesInCyclesEvidence(evidence map[string][]types.EvidenceItem, m *types.C3Metrics) {
 	if len(m.CircularDeps) == 0 || m.ModuleCount == 0 {
 		return

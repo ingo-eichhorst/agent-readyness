@@ -462,7 +462,7 @@ var metricDescriptions = map[string]metricDescription{
 		Threshold: strictExpandThreshold,
 		Detailed: `<h4>Definition</h4>
 <p>The percentage of modules that are in a cycle: they import each other, directly or through other modules. Circular dependencies create ordering problems and make it impossible to understand modules in isolation.</p>
-<p><strong>A module is a file in Python and TypeScript, and a package in Go.</strong> Tests do not count. In a project with several languages, the modules of all of them count together. The Go compiler forbids import cycles between packages, so a project with only Go always has 0%.</p>
+<p><strong>A module is a file in Python and TypeScript, and a package in Go.</strong> Tests do not count. In a project with several languages, the modules of all of them count together. The Go compiler forbids import cycles between packages, so a project with only Go always has 0%. Go packages that could not be loaded do not count. If there is no module, or a Python or TypeScript file could not be read, the metric is not available and does not count in the score of its category.</p>
 <p><strong>Look at the numbers behind the percentage.</strong> In a project with 8 files, 2 files that import each other are already 25%. The evidence names the largest groups, each with its size, the number of all modules and its first members.</p>
 <p>Criterion 2.2.1 of the Modularity Maturity Index (MMI) is the share of classes in cycles. In Python and TypeScript a file stands for a class, so both numbers are the same there. In Go a class is a named type, so they can differ. They also differ if <code>ignore_cycles</code> in <code>.arsrc.yml</code> leaves cycles out of the MMI, because this metric counts them all.</p>
 

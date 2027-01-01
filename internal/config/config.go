@@ -119,15 +119,15 @@ func (c *ProjectConfig) Validate() error {
 // an entry never changed a score. That is why it does not end the scan.
 func (c *ProjectConfig) RenamedMetrics() []string {
 	var messages []string
-	report := func(block string, names iter.Seq[string]) {
+	report := func(names iter.Seq[string], reason string) {
 		for _, name := range slices.Sorted(names) {
 			if renamed := scoring.RenamedMetric(name); renamed != "" {
-				messages = append(messages, fmt.Sprintf("%s. The entry under %q has no effect", renamed, block))
+				messages = append(messages, fmt.Sprintf("%s. %s, so the entry has no effect under either name", renamed, reason))
 			}
 		}
 	}
-	report("metrics", maps.Keys(c.Metrics))
-	report("scoring.weights", maps.Keys(c.Scoring.Weights))
+	report(maps.Keys(c.Metrics), `ARS does not apply the block "metrics"`)
+	report(maps.Keys(c.Scoring.Weights), `"scoring.weights" takes only categories such as C3`)
 	return messages
 }
 

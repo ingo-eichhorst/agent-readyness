@@ -44,18 +44,23 @@ func isTestFileByPath(path string) bool {
 // - Deferred imports (import inside function) still create dependencies for analysis
 // - "from X import *" creates dependencies even without explicit names listed
 //
-// Absolute imports are looked up from the scanned root. A package below src/ that
-// imports itself by its absolute name is therefore not resolved.
+// Absolute imports are looked up from the scanned root, and from the src folders that
+// Python has on its path when the project is installed (see pySourceLayout).
 //
 // Python's import system technically supports cycles via deferred imports, but
 // they still indicate poor architecture that confuses agents trying to understand
 // module boundaries and dependency flow.
 func pyBuildImportGraph(files []*parser.ParsedTreeSitterFile) *shared.ImportGraph {
-	return buildImportGraph(files, []string{"import_statement", "import_from_statement"}, pyImportExtractor{})
+	return buildImportGraph(files, pyImportKinds, pyImportExtractor{newPySourceLayout(files)})
 }
 
+// pyImportKinds are the syntax nodes that import something.
+var pyImportKinds = []string{"import_statement", "import_from_statement"}
+
 // pyImportExtractor implements importExtractor for Python source files.
-type pyImportExtractor struct{}
+type pyImportExtractor struct {
+	layout *pySourceLayout
+}
 
 // fileToModule converts a Python file rel path to its dotted module name.
 func (pyImportExtractor) fileToModule(filePath string) string {
@@ -68,77 +73,90 @@ func (pyImportExtractor) isTestFile(filePath string) bool {
 }
 
 // extractImports returns intra-project module targets from Python import AST nodes.
-func (pyImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
+func (e pyImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
 	switch node.Kind() {
 	case "import_statement":
-		return pyExtractImportStatement(node, content, known)
+		return e.extractImportStatement(node, content, fromFile, known)
 	case "import_from_statement":
-		return pyExtractImportFromStatement(node, content, fromFile, known)
+		return e.extractImportFromStatement(node, content, fromFile, known)
 	}
 	return nil
 }
 
-// pyExtractImportStatement extracts module names from "import foo" / "import foo.bar" nodes.
-func pyExtractImportStatement(node *tree_sitter.Node, content []byte, known moduleFiles) []string {
+// extractImportStatement finds the modules of "import foo" / "import foo.bar" nodes.
+func (e pyImportExtractor) extractImportStatement(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
 	var targets []string
-	for i := uint(0); i < node.ChildCount(); i++ {
-		child := node.Child(i)
-		if child == nil {
-			continue
-		}
-		if child.Kind() != "dotted_name" && child.Kind() != "aliased_import" {
-			continue
-		}
-		var modName string
-		if child.Kind() == "aliased_import" {
-			nameNode := child.ChildByFieldName("name")
-			if nameNode != nil {
-				modName = shared.NodeText(nameNode, content)
+	for _, modName := range pyImportedModules(node, content) {
+		for _, prefix := range e.layout.searchPath(fromFile, modName) {
+			if found := pyKnownModule(prefix+modName, known); found != nil {
+				targets = append(targets, found...)
+				break
 			}
-		} else {
-			modName = shared.NodeText(child, content)
-		}
-		if modName != "" {
-			targets = append(targets, pyKnownModule(modName, known)...)
 		}
 	}
 	return targets
 }
 
-// pyExtractImportFromStatement extracts module names from "from foo import bar" nodes.
-// Each name is looked up on its own: in "from pkg import b, VERSION", b may be the
-// module pkg/b.py while VERSION is defined in pkg/__init__.py.
-func pyExtractImportFromStatement(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
-	modNode := node.ChildByFieldName("module_name")
-	if modNode == nil {
-		for i := uint(0); i < node.ChildCount(); i++ {
-			child := node.Child(i)
-			if child != nil && (child.Kind() == "dotted_name" || child.Kind() == "relative_import") {
-				modNode = child
-				break
-			}
-		}
-	}
-	if modNode == nil {
+// extractImportFromStatement finds the modules of "from foo import bar" nodes.
+func (e pyImportExtractor) extractImportFromStatement(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
+	modules := pyImportedModules(node, content)
+	if len(modules) == 0 {
 		return nil
 	}
-	// Python allows spaces around the dots, as in "from . core import load".
-	modName := strings.Join(strings.Fields(shared.NodeText(modNode, content)), "")
+	modName, prefixes := modules[0], []string{""}
 	if strings.HasPrefix(modName, ".") {
 		resolved, ok := pyResolveRelativeImport(fromFile, modName)
 		if !ok {
 			return nil
 		}
 		modName = resolved
+	} else {
+		prefixes = e.layout.searchPath(fromFile, modName)
 	}
 
 	names := make(map[string]bool)
 	pyCollectNamesFromImport(node, content, names)
-	if len(names) == 0 { // from foo import *
+	for _, prefix := range prefixes {
+		if found := pyKnownNames(prefix+modName, slices.Sorted(maps.Keys(names)), known); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// pyImportedModules returns the modules that an import statement names, as they are
+// written: "pkg.sub", or "..sub" for a relative import.
+func pyImportedModules(node *tree_sitter.Node, content []byte) []string {
+	var modules []string
+	for i := uint(0); i < node.ChildCount(); i++ {
+		child := node.Child(i)
+		if child == nil {
+			continue
+		}
+		if child.Kind() == "aliased_import" {
+			child = child.ChildByFieldName("name")
+		}
+		if child == nil || (child.Kind() != "dotted_name" && child.Kind() != "relative_import") {
+			continue
+		}
+		// Python allows spaces around the dots, as in "from . core import load".
+		modules = append(modules, strings.Join(strings.Fields(shared.NodeText(child, content)), ""))
+		if node.Kind() == "import_from_statement" {
+			break // what follows are the imported names
+		}
+	}
+	return modules
+}
+
+// pyKnownNames returns the files that "from module import names" leads to. Each name is
+// looked up on its own: in "from pkg import b, VERSION", b may be the module pkg/b.py
+// while VERSION is defined in pkg/__init__.py. Without names it is "import *".
+func pyKnownNames(modName string, names []string, known moduleFiles) []string {
+	if len(names) == 0 {
 		return pyKnownModule(modName, known)
 	}
 	var targets []string
-	for _, name := range slices.Sorted(maps.Keys(names)) {
+	for _, name := range names {
 		found := pyKnownModule(strings.TrimPrefix(modName+"."+name, "."), known)
 		if found == nil {
 			found = pyKnownModule(modName, known)

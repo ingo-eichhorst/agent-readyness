@@ -194,6 +194,63 @@ func TestC3_ImportGraphDefects(t *testing.T) {
 	}
 }
 
+// TestC3_ImportGraphLayouts holds the layouts that the first version of the graph left
+// out. In each, two files import each other.
+func TestC3_ImportGraphLayouts(t *testing.T) {
+	tests := []struct {
+		name  string
+		files project
+		want  []string
+	}{
+		{
+			"Python: a package below src that uses its own name",
+			project{
+				"src/pkg/__init__.py": "",
+				"src/pkg/a.py":        "from pkg.b import g\n",
+				"src/pkg/b.py":        "import pkg.a\n",
+			},
+			[]string{"src/pkg/a.py", "src/pkg/b.py"},
+		},
+		{
+			"TypeScript: aliases only in a referenced config, as Vite writes them",
+			project{
+				"tsconfig.json":      `{"files": [], "references": [{"path": "./tsconfig.node.json"}, {"path": "./tsconfig.app.json"}]}`,
+				"tsconfig.node.json": `{"compilerOptions": {"noEmit": true}, "include": ["vite.config.ts"]}`,
+				"tsconfig.app.json":  `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}, "include": ["src"]}`,
+				"src/a.ts":           `import {g} from "@/b"`,
+				"src/b.ts":           `import {f} from "@/a"`,
+			},
+			[]string{"src/a.ts", "src/b.ts"},
+		},
+		{
+			"TypeScript: import()",
+			project{"a.ts": `const {g} = await import("./b")`, "b.ts": `export const f = () => import("./a")`},
+			[]string{"a.ts", "b.ts"},
+		},
+		{
+			"TypeScript: import x = require()",
+			project{"a.ts": `import b = require("./b")`, "b.ts": `import a = require("./a")`},
+			[]string{"a.ts", "b.ts"},
+		},
+		{
+			"TypeScript: a .d.ts file by its bare name",
+			project{"a.d.ts": `import type {G} from "./b"`, "b.d.ts": `import type {F} from "./a.js"`},
+			[]string{"a.d.ts", "b.d.ts"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			metrics := tt.files.analyze(t)
+			if got, want := metrics.CircularDeps, [][]string{tt.want}; !reflect.DeepEqual(got, want) {
+				t.Errorf("CircularDeps = %v, want %v", got, want)
+			}
+			if got := metrics.ModuleFanout.Avg; got != 1 {
+				t.Errorf("ModuleFanout.Avg = %v, want 1", got)
+			}
+		})
+	}
+}
+
 func TestPyBuildImportGraph_Resolution(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -252,6 +309,93 @@ func TestPyBuildImportGraph_Resolution(t *testing.T) {
 			project{"pkg/a.py": "import os\nfrom numpy import b\n", "pkg/b.py": ""},
 			map[string][]string{},
 		},
+		{
+			"src: a package is found from its files and from those next to src",
+			project{
+				"src/pkg/__init__.py": "", "src/pkg/a.py": "from pkg import b, VERSION\n", "src/pkg/b.py": "", "src/single.py": "import pkg.b as b\n",
+				"examples/demo.py": "import os, single\nfrom pkg import *\n", "setup.py": "from pkg.b import f\n",
+			},
+			map[string][]string{
+				"src/pkg/a.py": {"src/pkg/__init__.py", "src/pkg/b.py"}, "src/single.py": {"src/pkg/b.py"},
+				"examples/demo.py": {"src/single.py", "src/pkg/__init__.py"}, "setup.py": {"src/pkg/b.py"},
+			},
+		},
+		{
+			"src: a file in it looks there first, every other file at the scanned root",
+			project{
+				"src/a.py": "import util\nimport tool\n", "src/util.py": "", "util.py": "", "tool.py": "",
+				"main.py": "import util\n",
+			},
+			map[string][]string{"src/a.py": {"src/util.py", "tool.py"}, "main.py": {"util.py"}},
+		},
+		{
+			"src: a script finds the modules in its own folder first",
+			project{"src/util.py": "", "scripts/util.py": "", "scripts/run.py": "import util\n", "docs/run.py": "import util\n"},
+			map[string][]string{"docs/run.py": {"src/util.py"}},
+		},
+		{
+			"src: a module in a folder closer to the file comes first",
+			project{
+				"src/util.py": "", "src/train/main.py": "from util import f\n", "src/train/util.py": "", // a script in src
+				"src/part/x.py": "", "scripts/run.py": "from part.x import f\n", "scripts/part/x.py": "", // no __init__.py
+				"app/handlers/h.py": "import util\n", "app/util.py": "",
+			},
+			map[string][]string{},
+		},
+		{
+			"src: a module in the package of the file, or in a folder of the same name, does not come first",
+			project{
+				"src/pkg/__init__.py": "", "src/pkg/pkg.py": "", "src/pkg/a.py": "from pkg.b import f\n", "src/pkg/b.py": "",
+				"tests/pkg/helpers.py": "from pkg.b import f\n",
+			},
+			map[string][]string{"src/pkg/a.py": {"src/pkg/b.py"}, "tests/pkg/helpers.py": {"src/pkg/b.py"}},
+		},
+		{
+			"src: projects in one repository do not see each other's",
+			project{
+				"one/src/pkg/a.py": "from pkg.b import f\n", "one/src/pkg/b.py": "", "two/src/pkg/b.py": "",
+				"two/demo.py": "import pkg.b\n", "three.py": "import pkg.b\n",
+			},
+			map[string][]string{"one/src/pkg/a.py": {"one/src/pkg/b.py"}, "two/demo.py": {"two/src/pkg/b.py"}},
+		},
+		{
+			"src: a relative import does not look there",
+			project{"a.py": "from .pkg import b\n", "src/pkg/b.py": ""},
+			map[string][]string{},
+		},
+		{
+			"src with an __init__.py is a package itself",
+			project{"src/__init__.py": "", "src/a.py": "import logging\nfrom src import b\n", "src/b.py": "", "src/logging.py": ""},
+			map[string][]string{"src/a.py": {"src/b.py"}},
+		},
+		{
+			"src that is imported by its own name is a package itself",
+			project{
+				"src/a.py": "from datasets import load\n", "src/datasets/own.py": "",
+				"main.py": "import src.a\n",
+			},
+			map[string][]string{"main.py": {"src/a.py"}},
+		},
+		{
+			"src that is an imported name is a package itself",
+			project{
+				"one/a.py": "from . import src\n", "one/src/a.py": "import yaml\n", "one/src/yaml.py": "",
+				"two/src/a.py": "import yaml\n", "two/src/yaml.py": "", "main.py": "from two import src\n",
+			},
+			map[string][]string{},
+		},
+		{
+			"src with relative imports in its own files is a package itself",
+			project{
+				"one/src/a.py": "from datasets import own\nfrom . import b\n", "one/src/b.py": "", "one/src/datasets/own.py": "",
+				"two/src/a.py": "from datasets import own\n", "two/src/datasets/own.py": "",
+				"two/src/datasets/sub/c.py": "from ..own import f\n",
+			},
+			map[string][]string{
+				"one/src/a.py": {"one/src/b.py"}, "two/src/a.py": {"two/src/datasets/own.py"},
+				"two/src/datasets/sub/c.py": {"two/src/datasets/own.py"},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -281,6 +425,40 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 			"a folder means its index file, also at the root",
 			project{"index.ts": "", "lib/index.ts": "import '..'\n", "a.ts": "import '.'\nimport './lib'\n"},
 			map[string][]string{"a.ts": {"index.ts", "lib/index.ts"}, "lib/index.ts": {"index.ts"}},
+		},
+		{
+			"calls of import and require, also in types, with a fixed path",
+			project{
+				"a.ts": "import(/* webpackChunkName: 'b' */ './b').then()\nimport(`./c`)\nlet d: typeof import('./d')\n" +
+					"type E = import('./e').E\nrequire(`./f`)\nimport type g = require('./g')\n",
+				"b.ts": "", "c.ts": "", "d.ts": "", "e.ts": "", "f.ts": "", "g.ts": "",
+			},
+			map[string][]string{"a.ts": {"b.ts", "c.ts", "d.ts", "e.ts", "f.ts", "g.ts"}},
+		},
+		{
+			"calls with a path that is put together, and of other functions",
+			project{
+				"a.ts": "import('./' + b)\nimport(`./${b}`)\nload('./b')\nimport(b)\nimport(b, './b')\nimport.meta.glob('./b')\n",
+				"b.ts": "", "index.ts": "",
+			},
+			map[string][]string{},
+		},
+		{
+			".d.ts comes after .ts and .tsx and before a folder",
+			project{
+				"a.ts":     "import './one'\nimport './two.js'\nimport './three'\nimport './four'\nimport './five.d'\nimport './six.css'\n",
+				"one.d.ts": "", "one.ts": "", "two.d.ts": "", "two.tsx": "", "three.d.ts": "", "three/index.ts": "",
+				"four/index.d.ts": "", "five.d.ts": "", "five.ts": "", "six.css.d.ts": "", "six.ts": "",
+			},
+			map[string][]string{"a.ts": {"one.ts", "two.tsx", "three.d.ts", "four/index.d.ts", "five.d.ts", "six.css.d.ts"}},
+		},
+		{
+			"an ending is part of the name unless it stands for the compiled file",
+			project{
+				"a.ts":   "import './one.js'\nimport './two.d'\nimport './three.js'\nimport './four/'\nimport './five.d'\n",
+				"one.ts": "", "one.js.ts": "", "two.ts": "", "three/index.d.ts": "", "four.d.ts": "", "five.d/index.ts": "",
+			},
+			map[string][]string{"a.ts": {"one.ts", "five.d/index.ts"}},
 		},
 		{
 			"comments, trailing commas and slashes inside strings",

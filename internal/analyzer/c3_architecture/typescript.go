@@ -46,7 +46,7 @@ func tsIsTestFile(path string) bool {
 // graphs) allows agents to reason bottom-up with confidence.
 func tsBuildImportGraph(files []*parser.ParsedTreeSitterFile, rootDir string) *shared.ImportGraph {
 	extractor := tsImportExtractor{configs: newTSConfigs(rootDir)}
-	// Pass nil importNodeTypes so every node is visited (needed for call_expression/require).
+	// Pass nil importNodeTypes so every node is visited (needed for calls of require and import).
 	return buildImportGraph(files, nil, extractor)
 }
 
@@ -78,16 +78,12 @@ func (e tsImportExtractor) extractImports(node *tree_sitter.Node, content []byte
 	if strings.HasPrefix(importPath, ".") {
 		candidates = []string{path.Join(fromDir, importPath)}
 	} else {
-		candidates = e.configs.candidates(fromDir, importPath)
+		candidates = e.configs.candidates(fromFile, importPath)
 	}
 
 	for _, candidate := range candidates {
-		isFolder := tsNamesFolder(importPath)
-		if candidate == "." { // the scanned root itself, so its index file
-			candidate, isFolder = "index", false
-		}
-		if files := known[tsNormalizePath(candidate)]; len(files) > 0 {
-			return []string{tsChooseFile(files, candidate, isFolder)}
+		if file := tsFindFile(candidate, tsNamesFolder(importPath), known); file != "" {
+			return []string{file}
 		}
 	}
 	return nil
@@ -100,61 +96,69 @@ func tsNamesFolder(importPath string) bool {
 	return last == "" || last == "." || last == ".."
 }
 
-// tsChooseFile returns the one of several files with the same normalized path that an
-// import means. Like TypeScript it prefers lib.ts to lib.tsx, and both to
-// lib/index.ts, unless the import names the folder or its index file. An import of
-// lib.jsx means lib.tsx first.
-func tsChooseFile(files []string, candidate string, isFolder bool) string {
-	stem := candidate
-	for _, ext := range tsExtensions {
-		stem = strings.TrimSuffix(stem, ext)
-	}
-	names := []string{stem + "/index.ts", stem + "/index.tsx"}
+// tsFindFile returns the file that a path from an import means, or "". Like TypeScript it
+// prefers lib.ts to lib.tsx, both to lib.d.ts, and all of them to lib/index.ts, unless
+// the import names the folder. An import of lib.js means the file lib.ts that it is
+// compiled from, and one of lib.jsx means lib.tsx first.
+func tsFindFile(candidate string, isFolder bool, known moduleFiles) string {
+	var names []string
 	if !isFolder {
-		first, second := stem+".ts", stem+".tsx"
-		if strings.HasSuffix(candidate, ".jsx") {
-			first, second = second, first
+		names = append(names, candidate)
+		if stem, isJS := strings.CutSuffix(candidate, ".js"); isJS {
+			names = append(names, stem+".ts", stem+".tsx", stem+".d.ts")
+		} else if stem, isJSX := strings.CutSuffix(candidate, ".jsx"); isJSX {
+			names = append(names, stem+".tsx", stem+".ts", stem+".d.ts")
 		}
-		names = append([]string{candidate, first, second}, names...)
+		names = append(names, candidate+".ts", candidate+".tsx", candidate+".d.ts")
+	}
+	for _, index := range []string{"index.ts", "index.tsx", "index.d.ts"} {
+		names = append(names, path.Join(candidate, index))
 	}
 	for _, name := range names {
-		if slices.Contains(files, name) {
+		if slices.Contains(known[tsNormalizePath(name)], name) {
 			return name
 		}
 	}
-	return files[0]
+	return ""
 }
 
 // tsExtractModulePath extracts the module path from an import, a re-export
-// (export ... from) or a require call expression.
+// (export ... from), import x = require("..."), or a call of require or import.
 func tsExtractModulePath(node *tree_sitter.Node, content []byte) string {
 	switch node.Kind() {
-	case "import_statement", "export_statement":
+	case "import_statement", "export_statement", "import_require_clause":
 		src := node.ChildByFieldName("source")
 		if src != nil {
 			return tsStripQuotes(shared.NodeText(src, content))
 		}
 	case "call_expression":
-		return tsExtractRequirePath(node, content)
+		return tsExtractCallPath(node, content)
 	}
 	return ""
 }
 
-// tsExtractRequirePath extracts the module path from a require("...") call.
-func tsExtractRequirePath(node *tree_sitter.Node, content []byte) string {
+// tsExtractCallPath extracts the module path from a require("...") or import("...")
+// call. The parser reads the type import("...").Name as a call too. A path that is put
+// together when the program runs is unknown.
+func tsExtractCallPath(node *tree_sitter.Node, content []byte) string {
 	fn := node.ChildByFieldName("function")
-	if fn == nil || shared.NodeText(fn, content) != "require" {
+	if fn == nil || (fn.Kind() != "import" && shared.NodeText(fn, content) != "require") {
 		return ""
 	}
 	args := node.ChildByFieldName("arguments")
 	if args == nil {
 		return ""
 	}
-	for i := uint(0); i < args.ChildCount(); i++ {
-		child := args.Child(i)
-		if child != nil && child.Kind() == "string" {
-			return tsStripQuotes(shared.NodeText(child, content))
+	for i := uint(0); i < args.NamedChildCount(); i++ {
+		child := args.NamedChild(i)
+		if child == nil || child.Kind() == "comment" { // as in import(/* webpackChunkName: "b" */ "./b")
+			continue
 		}
+		text := shared.NodeText(child, content)
+		if child.Kind() == "string" || (child.Kind() == "template_string" && !strings.Contains(text, "${")) {
+			return tsStripQuotes(text)
+		}
+		return "" // only the first argument is the path
 	}
 	return ""
 }

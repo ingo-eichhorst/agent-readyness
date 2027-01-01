@@ -610,3 +610,25 @@ func scanOutput(t *testing.T, dir string, flags ...string) (string, string) {
 	}
 	return stdout.String(), string(stderr)
 }
+
+// A config that names a metric by its old name gets a warning, and stdout stays valid JSON.
+func TestScan_RenamedMetricInProjectConfig(t *testing.T) {
+	dir := makeMinimalGoProject(t)
+	const want = `Warning: project config: "circular_deps" is now "modules_in_cycles_pct"`
+	if _, stderr := scanOutput(t, dir, "--json"); strings.Contains(stderr, "Warning: project config") {
+		t.Errorf("stderr has a warning without a config:\n%s", stderr)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".arsrc.yml"), []byte("metrics:\n  circular_deps: {enabled: false}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr := scanOutput(t, dir, "--json")
+	if !strings.Contains(stderr, want) {
+		t.Errorf("stderr misses %q:\n%s", want, stderr)
+	}
+	if !json.Valid([]byte(stdout)) {
+		t.Errorf("stdout is not valid JSON:\n%s", stdout)
+	}
+	if stdout, _ := scanOutput(t, dir); !strings.Contains(stdout, want) {
+		t.Errorf("the terminal output misses %q:\n%s", want, stdout)
+	}
+}

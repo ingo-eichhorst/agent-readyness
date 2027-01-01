@@ -230,3 +230,31 @@ func TestLoadProjectConfig_PrintableErrors(t *testing.T) {
 		t.Errorf("error = %q, want the path in it printable", err)
 	}
 }
+
+// The entries below never had an effect, so the file still loads. But nobody should go on
+// believing that circular_deps is a metric.
+func TestProjectConfig_RenamedMetrics(t *testing.T) {
+	for content, want := range map[string][]string{
+		"metrics:\n  circular_deps: {enabled: false}\n  dead_exports: {enabled: false}\n": {`The entry under "metrics" has no effect`},
+		"scoring:\n  weights: {circular_deps: 0.5, C3: 0.3}\n":                            {`The entry under "scoring.weights" has no effect`},
+		"metrics:\n  modules_in_cycles_pct: {enabled: true}\n":                            nil,
+	} {
+		file := filepath.Join(t.TempDir(), ".arsrc.yml")
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadProjectConfig("", file)
+		if err != nil {
+			t.Fatalf("LoadProjectConfig: %v", err)
+		}
+		got := cfg.RenamedMetrics()
+		if len(got) != len(want) {
+			t.Fatalf("%q: messages = %q, want %q", content, got, want)
+		}
+		for i := range want {
+			if !strings.Contains(got[i], `"circular_deps" is now "modules_in_cycles_pct"`) || !strings.Contains(got[i], want[i]) {
+				t.Errorf("%q: message = %q, want the new name and %q", content, got[i], want[i])
+			}
+		}
+	}
+}

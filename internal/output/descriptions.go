@@ -457,11 +457,14 @@ var metricDescriptions = map[string]metricDescription{
 </ul>`,
 	},
 
-	"circular_deps": {
-		Brief:     "Number of circular dependencies. Acyclic dependency structures are easier to understand, test, and maintain (Lakos, 1996).",
+	"modules_in_cycles_pct": {
+		Brief:     "Share of modules in circular dependencies. Acyclic dependency structures are easier to understand, test, and maintain (Lakos, 1996).",
 		Threshold: strictExpandThreshold,
 		Detailed: `<h4>Definition</h4>
-<p>Counts the groups of modules that import each other, directly or through other modules. Each group counts once, whatever its size: 2 files that import each other and 100 files that do are 1 each, and the evidence shows how many modules a group has. Circular dependencies create ordering problems and make it impossible to understand modules in isolation.</p>
+<p>The percentage of modules that are in a cycle: they import each other, directly or through other modules. Circular dependencies create ordering problems and make it impossible to understand modules in isolation.</p>
+<p><strong>A module is a file in Python and TypeScript, and a package in Go.</strong> Tests do not count. In a project with several languages, the modules of all of them count together. The Go compiler forbids import cycles between packages, so a project with only Go always has 0%.</p>
+<p><strong>Look at the numbers behind the percentage.</strong> In a project with 8 files, 2 files that import each other are already 25%. The evidence names the largest groups, each with its size, the number of all modules and its first members.</p>
+<p>Criterion 2.2.1 of the Modularity Maturity Index (MMI) is the share of classes in cycles. In Python and TypeScript a file stands for a class, so both numbers are the same there. In Go a class is a named type, so they can differ. They also differ if <code>ignore_cycles</code> in <code>.arsrc.yml</code> leaves cycles out of the MMI, because this metric counts them all.</p>
 
 <h4>Why It Matters for AI Agents</h4>
 <p>Circular dependencies mean agents cannot understand one module without understanding all modules in the cycle. This creates reasoning complexity that scales with cycle size. Breaking cycles allows agents to analyze and modify modules independently.</p>
@@ -474,11 +477,12 @@ var metricDescriptions = map[string]metricDescription{
 <p>For AI agents, architectural complexity directly impacts reliability: agents experience higher break rates when working with poorly-structured code ` + citeBorg2026 + `.</p>
 
 <h4>Recommended Thresholds</h4>
+<p>The limits are those of criterion 2.2.1 of the MMI by Carola Lilienthal <span class="citation">(Lilienthal, 2024)</span>, with lines between them. The systems compared in the book are written in Java, C#, C++ and PHP, and nobody has shown that the limits predict how well agents work.</p>
 <ul>
-<li><strong>0:</strong> No cycles, excellent architecture</li>
-<li><strong>1-2:</strong> Minor cycles, should be addressed</li>
-<li><strong>3-5:</strong> Moderate, architectural debt</li>
-<li><strong>6+:</strong> Significant cycles, major refactoring needed</li>
+<li><strong>0%:</strong> No cycles, scores 10</li>
+<li><strong>2.5%:</strong> A few modules in cycles, scores 9</li>
+<li><strong>10%:</strong> Architectural debt, scores 6</li>
+<li><strong>22.5% and more:</strong> A large part of the code is tangled, scores 1</li>
 </ul>
 
 <h4>How to Improve</h4>

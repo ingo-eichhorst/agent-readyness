@@ -143,6 +143,7 @@ type C3Metrics struct {
 	AvgDirectoryDepth float64
 	ModuleFanout      MetricSummary  // avg refs per module
 	CircularDeps      [][]string     // groups of packages or files that depend on each other, members sorted
+	ModuleCount       int            // all packages (Go) and files (Python, TypeScript) in which CircularDeps was searched
 	ImportComplexity  *MetricSummary // avg relative path segments; nil if not measured (only Go is)
 	DeadExports       []DeadExport   // unreferenced exported symbols
 	Graph             *CodeGraph     // nil if the files of a language could not be read
@@ -150,6 +151,19 @@ type C3Metrics struct {
 
 // IsCategoryMetrics marks C3Metrics as a CategoryMetrics implementation.
 func (*C3Metrics) IsCategoryMetrics() {}
+
+// ModulesInCycles returns how many modules are in a group of CircularDeps, and their share
+// of all modules in percent. Without any module there is no share, and ok is false.
+func (m *C3Metrics) ModulesInCycles() (count int, pct float64, ok bool) {
+	if m.ModuleCount == 0 {
+		return 0, 0, false
+	}
+	for _, group := range m.CircularDeps {
+		count += len(group)
+	}
+	// One division, as in criterion 2.2.1 of the MMI, so that both give the same number.
+	return count, float64(100*count) / float64(m.ModuleCount), true
+}
 
 // CodeGraph says which files the code consists of and how they depend on each other.
 // It holds source files only: no tests, no generated files. Discovery recognises

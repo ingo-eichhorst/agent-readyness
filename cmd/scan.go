@@ -94,6 +94,9 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 		p.SetStatusWriter(status)
 		if projectCfg != nil {
 			p.SetArchitecture(projectCfg.Architecture)
+			for _, message := range projectCfg.RenamedMetrics() {
+				fmt.Fprintf(status, "Warning: project config: %s\n", message)
+			}
 		}
 
 		// Show CLI status and handle LLM feature enablement

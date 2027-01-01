@@ -421,6 +421,7 @@ func TestScore_NotMeasuredIsNotAvailable(t *testing.T) {
 		MaxDirectoryDepth: 5,
 		ModuleFanout:      types.MetricSummary{Avg: 6},
 		CircularDeps:      [][]string{{"a", "b"}},
+		ModuleCount:       20,
 		DeadExports:       make([]types.DeadExport, 15),
 	}
 	tests := []struct {
@@ -467,7 +468,7 @@ func TestScore_MeasuredZeroIsAvailable(t *testing.T) {
 	s := &Scorer{Config: DefaultConfig()}
 	for category, metrics := range map[string]map[string]types.CategoryMetrics{
 		"C1": {"c1": &types.C1Metrics{AfferentCoupling: map[string]int{"app": 0}, EfferentCoupling: map[string]int{"app": 0}}},
-		"C3": {"c3": &types.C3Metrics{ImportComplexity: &types.MetricSummary{}}},
+		"C3": {"c3": &types.C3Metrics{ModuleCount: 1, ImportComplexity: &types.MetricSummary{}}},
 	} {
 		got := scoreCategory(s, &types.AnalysisResult{Category: category, Metrics: metrics})
 		for _, ss := range got.SubScores {
@@ -593,6 +594,7 @@ func TestScoreC3_Healthy(t *testing.T) {
 				MaxDirectoryDepth: 3,
 				ModuleFanout:      types.MetricSummary{Avg: 2.5},
 				CircularDeps:      nil,
+				ModuleCount:       10,
 				ImportComplexity:  &types.MetricSummary{Avg: 1.5},
 				DeadExports:       nil,
 			},
@@ -623,6 +625,7 @@ func TestScoreC3_PoorArchitecture(t *testing.T) {
 				MaxDirectoryDepth: 8,
 				ModuleFanout:      types.MetricSummary{Avg: 12.0},
 				CircularDeps:      [][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}, {"g", "h"}},
+				ModuleCount:       20,
 				ImportComplexity:  &types.MetricSummary{Avg: 7.0},
 				DeadExports: []types.DeadExport{
 					{Name: "a"}, {Name: "b"}, {Name: "c"}, {Name: "d"}, {Name: "e"},
@@ -652,6 +655,7 @@ func TestScoreC3_MetricExtraction(t *testing.T) {
 				MaxDirectoryDepth: 5,
 				ModuleFanout:      types.MetricSummary{Avg: 4.0},
 				CircularDeps:      [][]string{{"a", "b"}, {"c", "d"}},
+				ModuleCount:       16,
 				ImportComplexity:  &types.MetricSummary{Avg: 3.0},
 				DeadExports:       []types.DeadExport{{Name: "x"}, {Name: "y"}, {Name: "z"}},
 			},
@@ -662,7 +666,7 @@ func TestScoreC3_MetricExtraction(t *testing.T) {
 	expected := map[string]float64{
 		"max_dir_depth":         5.0,
 		"module_fanout_avg":     4.0,
-		"circular_deps":         2.0,
+		"modules_in_cycles_pct": 25.0,
 		"import_complexity_avg": 3.0,
 		"dead_exports":          3.0,
 	}
@@ -931,6 +935,7 @@ func TestScore_FullRoundTrip(t *testing.T) {
 					MaxDirectoryDepth: 3,
 					ModuleFanout:      types.MetricSummary{Avg: 2.0},
 					CircularDeps:      nil,
+					ModuleCount:       10,
 					ImportComplexity:  &types.MetricSummary{Avg: 1.5},
 					DeadExports:       nil,
 				},
@@ -1238,7 +1243,8 @@ func TestExtractEvidence_AllCategories(t *testing.T) {
 					"c3": &types.C3Metrics{
 						MaxDirectoryDepth: 8,
 						ModuleFanout:      types.MetricSummary{Avg: 10.0, Max: 25, MaxEntity: "pkg/hub"},
-						CircularDeps:      [][]string{{"a", "b", "a"}, {"c", "d", "c"}},
+						CircularDeps:      [][]string{{"a", "b"}, {"c", "d"}},
+						ModuleCount:       20,
 						ImportComplexity:  &types.MetricSummary{Avg: 5.0, Max: 12, MaxEntity: "pkg/deep/nested"},
 						DeadExports: []types.DeadExport{
 							{Name: "UnusedFunc", File: "pkg/unused.go", Line: 10, Kind: "func"},
@@ -1247,7 +1253,7 @@ func TestExtractEvidence_AllCategories(t *testing.T) {
 					},
 				},
 			},
-			nonEmptyMetrics: []string{"module_fanout_avg", "circular_deps", "import_complexity_avg", "dead_exports"},
+			nonEmptyMetrics: []string{"module_fanout_avg", "modules_in_cycles_pct", "import_complexity_avg", "dead_exports"},
 			emptyMetrics:    []string{"max_dir_depth"},
 			totalKeys:       5,
 		},
@@ -1632,6 +1638,55 @@ func TestC5Score_StalenessReducesScore(t *testing.T) {
 	}
 }
 
+// cycleShare scores C3 for a project with this many modules in one group, and returns the
+// metric modules_in_cycles_pct.
+func cycleShare(t *testing.T, inCycles, modules int) types.SubScore {
+	t.Helper()
+	m := &types.C3Metrics{ModuleCount: modules}
+	if inCycles > 0 {
+		m.CircularDeps = [][]string{make([]string, inCycles)}
+	}
+	s := &Scorer{Config: DefaultConfig()}
+	got := scoreCategory(s, &types.AnalysisResult{Category: "C3", Metrics: map[string]types.CategoryMetrics{"c3": m}})
+	for _, ss := range got.SubScores {
+		if ss.MetricName == "modules_in_cycles_pct" {
+			return ss
+		}
+	}
+	t.Fatal("C3 has no metric modules_in_cycles_pct")
+	return types.SubScore{}
+}
+
+// TestScoreC3_ModulesInCycles holds the table in the v4 section of
+// .specs/research/benchmark_scoring_calibration.md with the scores of its column "Share of
+// modules in cycles".
+func TestScoreC3_ModulesInCycles(t *testing.T) {
+	for _, tt := range []struct {
+		repo              string
+		inCycles, modules int
+		pct, score        float64
+	}{
+		{"VLMEvalKit", 146, 166, 88.0, 1.0},
+		{"superjson", 6, 12, 50.0, 1.0},
+		{"kysely", 68, 316, 21.5, 1.4},
+		{"tqdm", 2, 45, 4.4, 8.2},
+		{"rich", 53, 127, 41.7, 1.0},
+		{"fast-check", 9, 361, 2.5, 9.0},
+		{"typer", 8, 350, 2.3, 9.1},
+		{"date-fns", 2, 1263, 0.2, 9.9},
+		{"no cycles", 0, 5, 0, 10},
+	} {
+		got := cycleShare(t, tt.inCycles, tt.modules)
+		if !got.Available || math.Abs(got.RawValue-tt.pct) > 0.05 || math.Abs(got.Score-tt.score) > 0.05 {
+			t.Errorf("%s: %+v, want %v%% with score %v", tt.repo, got, tt.pct, tt.score)
+		}
+	}
+
+	if got := cycleShare(t, 0, 0); got.Available || got.Score != 0 || got.Evidence == nil || len(got.Evidence) != 0 {
+		t.Errorf("without modules: %+v, want not available and an empty list as evidence", got)
+	}
+}
+
 func TestDescribeCycleGroup(t *testing.T) {
 	members := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"}
 	tests := []struct {
@@ -1639,13 +1694,13 @@ func TestDescribeCycleGroup(t *testing.T) {
 		group []string
 		want  string
 	}{
-		{"small group is listed in full", members[:2], "2 modules depend on each other: a, b"},
-		{"limit itself is listed in full", members[:10], "10 modules depend on each other: a, b, c, d, e, f, g, h, i, j"},
-		{"large group is cut", members, "12 modules depend on each other: a, b, c, d, e, f, g, h, i, j and 2 more"},
+		{"small group is listed in full", members[:2], "2 of 40 modules depend on each other: a, b"},
+		{"limit itself is listed in full", members[:10], "10 of 40 modules depend on each other: a, b, c, d, e, f, g, h, i, j"},
+		{"large group is cut", members, "12 of 40 modules depend on each other: a, b, c, d, e, f, g, h, i, j and 2 more"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := describeCycleGroup(tt.group); got != tt.want {
+			if got := describeCycleGroup(tt.group, 40); got != tt.want {
 				t.Errorf("describeCycleGroup() = %q, want %q", got, tt.want)
 			}
 		})

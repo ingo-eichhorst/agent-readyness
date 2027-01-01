@@ -12,23 +12,31 @@ import (
 // renderBreakpointTrace renders the full C1-C6 trace modal content showing
 // the breakpoint scoring table with the current band highlighted, and
 // top-5 worst offender evidence.
-func renderBreakpointTrace(metricName string, rawValue float64, score float64, breakpoints []scoring.Breakpoint, evidence []types.EvidenceItem) string {
-	if len(breakpoints) == 0 && len(evidence) == 0 {
+func renderBreakpointTrace(ss types.SubScore, breakpoints []scoring.Breakpoint) string {
+	if len(breakpoints) == 0 && len(ss.Evidence) == 0 {
 		return ""
 	}
 
 	var b strings.Builder
-	renderBreakpointTable(&b, metricName, rawValue, score, breakpoints)
-	renderEvidenceTable(&b, evidence)
+	renderBreakpointTable(&b, ss, breakpoints)
+	renderEvidenceTable(&b, ss.Evidence)
 	return b.String()
 }
 
-func renderBreakpointTable(b *strings.Builder, metricName string, rawValue float64, score float64, breakpoints []scoring.Breakpoint) {
+// renderBreakpointTable renders the scoring scale and where the metric stands on it. A
+// metric that is not available stands nowhere: its value and score of 0 mean nothing.
+func renderBreakpointTable(b *strings.Builder, ss types.SubScore, breakpoints []scoring.Breakpoint) {
 	if len(breakpoints) == 0 {
 		return
 	}
 
-	currentBand := findCurrentBand(rawValue, breakpoints)
+	currentBand := -1
+	summary := "Not available: this metric was not measured, so it does not count in the score of its category."
+	if ss.Available {
+		currentBand = findCurrentBand(ss.RawValue, breakpoints)
+		summary = fmt.Sprintf(`Current value: <strong>%s</strong> &rarr; Score: <strong>%.1f</strong>`,
+			template.HTMLEscapeString(formatMetricValue(ss.MetricName, ss.RawValue, true)), ss.Score)
+	}
 
 	b.WriteString(`<div class="trace-section"><h4>Scoring Scale</h4>`)
 	b.WriteString(`<table class="trace-breakpoint-table"><thead><tr><th>Range</th><th>Score</th></tr></thead><tbody>`)
@@ -43,10 +51,7 @@ func renderBreakpointTable(b *strings.Builder, metricName string, rawValue float
 	}
 
 	b.WriteString(`</tbody></table>`)
-
-	formattedVal := formatMetricValue(metricName, rawValue, true)
-	b.WriteString(fmt.Sprintf(`<p class="trace-summary">Current value: <strong>%s</strong> &rarr; Score: <strong>%.1f</strong></p>`,
-		template.HTMLEscapeString(formattedVal), score))
+	b.WriteString(fmt.Sprintf(`<p class="trace-summary">%s</p>`, summary))
 	b.WriteString(`</div>`)
 }
 

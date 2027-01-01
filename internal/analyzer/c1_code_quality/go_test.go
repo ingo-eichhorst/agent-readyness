@@ -178,6 +178,28 @@ func TestC1_EfferentCoupling(t *testing.T) {
 	}
 }
 
+// Coupling is measured in Go only. Empty maps say that it was not measured.
+func TestC1_CouplingNotMeasured(t *testing.T) {
+	onlyTests := []*parser.ParsedPackage{
+		{PkgPath: "example.com/app/e2e"},
+		{PkgPath: "example.com/app/e2e", ForTest: "example.com/app/e2e", GoFiles: []string{"e2e/a_test.go"}},
+	}
+	for name, pkgs := range map[string][]*parser.ParsedPackage{"no Go": nil, "Go tests only": onlyTests} {
+		t.Run(name, func(t *testing.T) {
+			analyzer := &C1Analyzer{}
+			analyzer.SetGoPackages(pkgs)
+			result, err := analyzer.Analyze(nil)
+			if err != nil {
+				t.Fatalf("Analyze failed: %v", err)
+			}
+			metrics := result.Metrics["c1"].(*c1MetricsResult)
+			if len(metrics.AfferentCoupling) != 0 || len(metrics.EfferentCoupling) != 0 {
+				t.Errorf("coupling = %v and %v, want none", metrics.AfferentCoupling, metrics.EfferentCoupling)
+			}
+		})
+	}
+}
+
 // --- C1-06: Duplication ---
 
 func TestC1_Duplication(t *testing.T) {

@@ -276,7 +276,7 @@ Agent Readiness Score evaluates your codebase across **7 research-backed categor
 • Cyclomatic complexity<br/>
 • Function length<br/>
 • Code duplication<br/>
-• Coupling metrics
+• Coupling metrics (Go only)
 </td>
 </tr>
 

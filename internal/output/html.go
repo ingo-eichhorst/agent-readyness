@@ -87,7 +87,7 @@ type htmlSubScore struct {
 	Available           bool
 	BriefDescription    string        // Always visible, 1-2 sentences
 	DetailedDescription template.HTML // Expandable content with sections
-	ShouldExpand        bool          // true if score below threshold
+	ShouldExpand        bool          // true if measured and score below threshold
 	TraceHTML           template.HTML // Pre-rendered modal body content
 	HasTrace            bool          // Whether trace data is available
 	PromptHTML          template.HTML // Pre-rendered improvement prompt modal content
@@ -319,7 +319,7 @@ func buildBaseSubScore(ss types.SubScore) htmlSubScore {
 		Available:           ss.Available,
 		BriefDescription:    desc.Brief,
 		DetailedDescription: desc.Detailed,
-		ShouldExpand:        ss.Score < desc.Threshold,
+		ShouldExpand:        ss.Available && ss.Score < desc.Threshold,
 	}
 }
 
@@ -339,7 +339,7 @@ func populateTraceData(hss *htmlSubScore, categoryName string, ss types.SubScore
 	var breakpoints []scoring.Breakpoint
 	if categoryName != "C7" && trace != nil && trace.ScoringConfig != nil {
 		breakpoints = lookupBreakpoints(trace, categoryName, ss.MetricName)
-		traceHTML := renderBreakpointTrace(ss.MetricName, ss.RawValue, ss.Score, breakpoints, ss.Evidence)
+		traceHTML := renderBreakpointTrace(ss, breakpoints)
 		if traceHTML != "" {
 			hss.TraceHTML = template.HTML(traceHTML)
 			hss.HasTrace = true

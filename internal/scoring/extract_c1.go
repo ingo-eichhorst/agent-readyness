@@ -18,16 +18,23 @@ func extractC1(ar *types.AnalysisResult) (map[string]float64, map[string]bool, m
 		c1CouplingEvidence(m, evidence)
 		c1DuplicationEvidence(m, evidence)
 
-		return map[string]float64{
-			"complexity_avg":        m.CyclomaticComplexity.Avg,
-			"func_length_avg":       m.FunctionLength.Avg,
-			"file_size_avg":         m.FileSize.Avg,
-			"max_file_size":         float64(m.FileSize.Max),
-			"large_file_pct":        m.LargeFilePct,
-			"afferent_coupling_avg": avgMapValues(m.AfferentCoupling),
-			"efferent_coupling_avg": avgMapValues(m.EfferentCoupling),
-			"duplication_rate":      m.DuplicationRate,
-		}, evidence, []string{"complexity_avg", "func_length_avg", "file_size_avg", "max_file_size", "large_file_pct", "afferent_coupling_avg", "efferent_coupling_avg", "duplication_rate"}
+		values := map[string]float64{
+			"complexity_avg":   m.CyclomaticComplexity.Avg,
+			"func_length_avg":  m.FunctionLength.Avg,
+			"file_size_avg":    m.FileSize.Avg,
+			"max_file_size":    float64(m.FileSize.Max),
+			"large_file_pct":   m.LargeFilePct,
+			"duplication_rate": m.DuplicationRate,
+		}
+		// Only Go is measured. Without a value, a metric is not available.
+		if len(m.AfferentCoupling) > 0 {
+			values["afferent_coupling_avg"] = avgMapValues(m.AfferentCoupling)
+		}
+		if len(m.EfferentCoupling) > 0 {
+			values["efferent_coupling_avg"] = avgMapValues(m.EfferentCoupling)
+		}
+
+		return values, evidence, []string{"complexity_avg", "func_length_avg", "file_size_avg", "max_file_size", "large_file_pct", "afferent_coupling_avg", "efferent_coupling_avg", "duplication_rate"}
 	})
 }
 

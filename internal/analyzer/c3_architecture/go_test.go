@@ -121,11 +121,49 @@ func TestC3ImportComplexity(t *testing.T) {
 	// coupling: pkga imports "github.com/ingo-eichhorst/agent-readyness/testdata/coupling/pkgb"
 	// Relative to module root "github.com/ingo-eichhorst/agent-readyness/testdata/coupling" -> "pkgb" = 1 segment
 	// Only one intra-module import, so avg = 1.0, max = 1
+	if m.ImportComplexity == nil {
+		t.Fatal("ImportComplexity is nil, want a measured value")
+	}
 	if m.ImportComplexity.Avg < 0.9 || m.ImportComplexity.Avg > 1.1 {
 		t.Errorf("ImportComplexity.Avg = %f, want ~1.0", m.ImportComplexity.Avg)
 	}
 	if m.ImportComplexity.Max != 1 {
 		t.Errorf("ImportComplexity.Max = %d, want 1", m.ImportComplexity.Max)
+	}
+}
+
+// TestC3ImportComplexity_Measured tells "not measured" (nil) from "no imports within the
+// module" (0). Only Go is measured.
+func TestC3ImportComplexity_Measured(t *testing.T) {
+	onlyTests := []*parser.ParsedPackage{
+		{PkgPath: "example.com/app/e2e"},
+		{PkgPath: "example.com/app/e2e", ForTest: "example.com/app/e2e", GoFiles: []string{"e2e/a_test.go"}},
+	}
+	tests := []struct {
+		name     string
+		pkgs     []*parser.ParsedPackage
+		measured bool
+	}{
+		{"no Go", nil, false},
+		{"Go tests only", onlyTests, false},
+		{"one package", loadTestPackages(t, "complexity"), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &C3Analyzer{}
+			a.SetGoPackages(tt.pkgs)
+			result, err := a.Analyze(nil)
+			if err != nil {
+				t.Fatalf("Analyze: %v", err)
+			}
+			got := c3Metrics(t, result).ImportComplexity
+			if (got != nil) != tt.measured {
+				t.Fatalf("ImportComplexity = %v, want measured: %v", got, tt.measured)
+			}
+			if got != nil && *got != (types.MetricSummary{}) {
+				t.Errorf("ImportComplexity = %+v, want 0", *got)
+			}
+		})
 	}
 }
 

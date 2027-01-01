@@ -33,6 +33,10 @@ const (
 	citeWen2019       = `<span class="citation">(Wen et al., 2019)</span>`
 )
 
+// onlyGoNote goes into the definition of each metric that ARS measures in Go only.
+const onlyGoNote = `
+<p><strong>Measured for Go only.</strong> In a project with other languages as well, the value stands for the Go part. If there are no Go packages, or they could not be loaded, the metric is not available and does not count in the score of its category.</p>`
+
 // metricDescription contains brief and detailed descriptions for a metric.
 type metricDescription struct {
 	Brief     string        // 1-2 sentences, always visible when expanded
@@ -150,7 +154,7 @@ var metricDescriptions = map[string]metricDescription{
 		Brief:     "Incoming dependencies per module (Ca). Lower coupling means modules can be modified more safely (Martin, 2003).",
 		Threshold: defaultExpandThreshold,
 		Detailed: `<h4>Definition</h4>
-<p>Afferent coupling (Ca) counts how many other modules depend on a given module. High afferent coupling means the module is heavily used throughout the codebase, making changes to it potentially far-reaching.</p>
+<p>Afferent coupling (Ca) counts how many other modules depend on a given module. High afferent coupling means the module is heavily used throughout the codebase, making changes to it potentially far-reaching.</p>` + onlyGoNote + `
 
 <h4>Why It Matters for AI Agents</h4>
 <p>When agents modify highly-coupled modules, changes ripple to all dependents. Agents must understand and account for all usages, which may exceed context window capacity. Lower coupling allows agents to make confident, isolated changes.</p>
@@ -180,7 +184,7 @@ var metricDescriptions = map[string]metricDescription{
 		Brief:     "Outgoing dependencies per module (Ce). Modules depending on too many others become fragile (Martin, 2003).",
 		Threshold: defaultExpandThreshold,
 		Detailed: `<h4>Definition</h4>
-<p>Efferent coupling (Ce) counts how many other modules a given module depends on. High efferent coupling means the module relies on many external components, making it vulnerable to changes elsewhere.</p>
+<p>Efferent coupling (Ce) counts how many other modules a given module depends on. High efferent coupling means the module relies on many external components, making it vulnerable to changes elsewhere.</p>` + onlyGoNote + `
 
 <h4>Why It Matters for AI Agents</h4>
 <p>Modules with high efferent coupling require agents to understand many dependencies before making changes. This increases cognitive load and the risk of missing interactions. Agents work best with self-contained modules having minimal external dependencies.</p>
@@ -490,7 +494,7 @@ var metricDescriptions = map[string]metricDescription{
 		Brief:     "Average complexity of import statements. Dependency structure impacts maintainability (Sangal et al., 2005).",
 		Threshold: defaultExpandThreshold,
 		Detailed: `<h4>Definition</h4>
-<p>Measures the complexity of import patterns: deep submodule imports, aliased imports, re-exports, and barrel files. Higher scores indicate more complex import structures that are harder to trace and understand.</p>
+<p>Measures how deep the imports within a module reach: the average number of folders between the module root and the imported package. An import of <code>internal/store/sql</code> counts 3. Higher values mean longer paths that are harder to trace and understand.</p>` + onlyGoNote + `
 
 <h4>Why It Matters for AI Agents</h4>
 <p>Complex import patterns obscure where code actually lives. Agents may struggle to locate the true source of an import, especially with re-exports and barrel files. Simpler imports create clearer dependency graphs that agents can navigate.</p>

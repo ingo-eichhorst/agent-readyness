@@ -143,7 +143,7 @@ repos:
     commit: "0.15.2"
     size: small
     expected_quality: medium
-    expected_score_range: [7, 8]
+    expected_score_range: [6, 8]
 
   - name: more-itertools
     language: python
@@ -242,7 +242,7 @@ repos:
     commit: "effect@3.13.6"
     size: large
     expected_quality: medium
-    expected_score_range: [6, 7]
+    expected_score_range: [5, 7]
 
   - name: fast-check
     language: typescript

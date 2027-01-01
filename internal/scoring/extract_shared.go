@@ -60,6 +60,7 @@ type categoryMetricsPtr[M any] interface {
 // extractMetrics is a generic helper that handles the boilerplate of type-asserting
 // a metric value from ar.Metrics[key], calling a build function to produce scores
 // and evidence, and ensuring all evidence keys are initialised.
+// A key without a score was not measured, so the metric is not available.
 func extractMetrics[M any, P categoryMetricsPtr[M]](
 	ar *types.AnalysisResult,
 	key string,
@@ -75,5 +76,20 @@ func extractMetrics[M any, P categoryMetricsPtr[M]](
 	}
 	scores, evidence, keys := build(m)
 	ensureEvidenceKeys(evidence, keys...)
-	return scores, nil, evidence
+	return scores, missingKeys(scores, keys), evidence
+}
+
+// missingKeys returns the keys without a value as a set, or nil if every key has one.
+func missingKeys(values map[string]float64, keys []string) map[string]bool {
+	var missing map[string]bool
+	for _, key := range keys {
+		if _, ok := values[key]; ok {
+			continue
+		}
+		if missing == nil {
+			missing = make(map[string]bool)
+		}
+		missing[key] = true
+	}
+	return missing
 }

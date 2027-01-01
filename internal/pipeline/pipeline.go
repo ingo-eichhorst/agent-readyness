@@ -361,6 +361,16 @@ func (p *pipeline) measureMMI(dir string) (*types.MMIReport, error) {
 	return mmi.Analyze(dir, p.results, p.model)
 }
 
+// shownMMI returns the MMI for the terminal and the HTML report, or nil if it is not shown.
+// Without a model it is a wide range that says little, so only --verbose shows it then. The
+// JSON output always has it.
+func (p *pipeline) shownMMI() *types.MMIReport {
+	if p.model == nil && !p.verbose {
+		return nil
+	}
+	return p.mmiReport
+}
+
 func (p *pipeline) scoreAndRecommend(dir string) []recommend.Recommendation {
 	p.onProgress("score", "Computing scores...")
 	scored, err := p.scorer.Score(p.results)
@@ -402,6 +412,7 @@ func (p *pipeline) renderOutput(result *types.ScanResult, recs []recommend.Recom
 	if p.scored != nil {
 		output.RenderScores(p.writer, p.scored, p.verbose)
 	}
+	output.RenderMMI(p.writer, p.shownMMI(), p.verbose)
 	if len(recs) > 0 {
 		output.RenderRecommendations(p.writer, recs)
 	}
@@ -443,6 +454,8 @@ func (p *pipeline) generateHTMLReport(recs []recommend.Recommendation) error {
 		langStrings[i] = string(l)
 	}
 	traceData := output.NewTraceData(p.scorer.Config, p.results, langStrings)
+
+	gen.SetMMI(p.shownMMI())
 
 	// Generate report
 	if err := gen.GenerateReport(f, p.scored, recs, baseline, traceData); err != nil {

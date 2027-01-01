@@ -144,6 +144,8 @@
         {{end}}
     </section>
 
+    {{with .MMI}}{{template "mmi.html" .}}{{end}}
+
     {{if .HasTrend}}
     <section class="trends">
         <h2>Score Comparison</h2>

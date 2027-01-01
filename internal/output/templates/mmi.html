@@ -1,0 +1,72 @@
+    <section class="mmi">
+        <div class="category">
+            <h2>Architecture (MMI) <span class="cat-score{{with .Class}} score-{{.}}{{end}}">{{.Score}}</span></h2>
+            {{with .Basis}}<p class="mmi-basis">{{.}}</p>{{end}}
+            <p class="mmi-text">The Modularity Maturity Index by Carola Lilienthal rates from 0 to 10 how well people can understand and change the code. It is not part of the composite score. From 8 on there is little technical debt. Between 4 and 8 refactoring is needed. Below 4, replacing the system becomes an option.</p>
+
+            <table class="mmi-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Criterion</th>
+                        <th scope="col">Value</th>
+                        <th scope="col">Points</th>
+                    </tr>
+                </thead>
+                {{range .Sections}}
+                <tbody>
+                    <tr class="mmi-section">
+                        <th scope="rowgroup">{{.ID}} {{.Name}} ({{.Weight}})</th>
+                        <td colspan="2"><span{{with .Class}} class="score-{{.}}"{{end}}>{{.Score}}</span>{{with .Note}}<br><span class="mmi-note">{{.}}</span>{{end}}</td>
+                    </tr>
+                    {{range .Criteria}}
+                    <tr{{if .Evidence}} class="mmi-has-evidence"{{end}}>
+                        <td>{{.ID}} {{.Name}}</td>
+                        <td>{{.Value}}{{with .Count}}<br><span class="mmi-note">{{.}}</span>{{end}}</td>
+                        <td class="score-cell{{with .Class}} score-{{.}}{{end}}">{{or .Points "–"}}</td>
+                    </tr>
+                    {{if .Evidence}}
+                    <tr>
+                        <td colspan="3"><details><summary>Evidence for {{.ID}}</summary>{{template "mmi-evidence" .Evidence}}</details></td>
+                    </tr>
+                    {{end}}
+                    {{end}}
+                </tbody>
+                {{end}}
+            </table>
+
+            {{if .Missing}}
+            <h3>Missing for a single value</h3>
+            <dl class="mmi-missing">
+                {{range .Missing}}
+                <dt>{{.Needs}}</dt>
+                {{range .Criteria}}<dd>{{.}}</dd>{{end}}
+                {{if .Evidence}}<dd>{{template "mmi-evidence" .Evidence}}</dd>{{end}}
+                {{end}}
+            </dl>
+            {{end}}
+
+            {{with .Accepted}}
+            <h3>Accepted cycles</h3>
+            <p class="mmi-text">{{.Summary}}</p>
+            {{if .Evidence}}{{template "mmi-evidence" .Evidence}}{{end}}
+            {{end}}
+
+            {{with .Review}}
+            <h3>Review</h3>
+            <p class="mmi-text">{{.}}</p>
+            {{end}}
+
+            <div class="category-citations">
+                <h4 class="references-header">
+                    <span class="references-chevron"></span>
+                    References
+                </h4>
+                <ul class="references-list" style="display: none;">
+                    {{range .Sources}}
+                    <li><a href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a> ({{.Authors}}, {{.Year}}) - {{.Description}}</li>
+                    {{end}}
+                </ul>
+            </div>
+        </div>
+    </section>
+{{define "mmi-evidence"}}<ul class="mmi-evidence">{{range .}}<li>{{with .Place}}<code>{{.}}</code> {{end}}{{.Description}}</li>{{end}}</ul>{{end}}

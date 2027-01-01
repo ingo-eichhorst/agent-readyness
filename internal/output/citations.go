@@ -10,7 +10,10 @@ type citation struct {
 	Description string
 }
 
-// researchCitations contains research backing for each metric category.
+// mmiCitations is the category of the sources of the Modularity Maturity Index.
+const mmiCitations = "MMI"
+
+// researchCitations contains research backing for each metric category and for the MMI.
 var researchCitations = []citation{
 	{
 		Category:    "C1",
@@ -591,5 +594,21 @@ var researchCitations = []citation{
 		Year:        2026,
 		URL:         "https://arxiv.org/abs/2601.02200",
 		Description: "Code health metrics predict AI agent reliability; 36-44% higher break rates on unhealthy code",
+	},
+	{
+		Category:    mmiCitations,
+		Title:       "Langlebige Software-Architekturen, 4th edition",
+		Authors:     "Lilienthal",
+		Year:        2024,
+		URL:         "https://www.oreilly.com/library/view/langlebige-software-architekturen-4th/9781098169091/",
+		Description: "Criteria, weights and limits of the index (chapter 11) and the definitions behind them (chapters 6 to 10); in German",
+	},
+	{
+		Category:    mmiCitations,
+		Title:       "Improve Your Architecture with the Modularity Maturity Index",
+		Authors:     "Lilienthal",
+		Year:        2022,
+		URL:         "https://www.oreilly.com/library/view/software-architecture-metrics/9781098112226/ch04.html",
+		Description: "The same weights and limits in English; chapter 4 of Software Architecture Metrics",
 	},
 }

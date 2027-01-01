@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
@@ -83,7 +84,7 @@ func (a *c2TypeScriptAnalyzer) accumulateTSMetrics(sourceFiles []types.SourceFil
 		acc.totalFunctions += tsCountFunctions(root)
 		acc.magicNumberCount += tsMagicNumbers(root, content)
 		acc.optionalChainCount += tsOptionalChaining(root)
-		consistent, total := tsNamingConsistency(root, content)
+		consistent, total := tsNamingConsistency(root, content, ext)
 		acc.consistentNames += consistent
 		acc.totalNamingChecked += total
 		tree.Close()
@@ -92,13 +93,7 @@ func (a *c2TypeScriptAnalyzer) accumulateTSMetrics(sourceFiles []types.SourceFil
 }
 
 func (acc *tsAccumulator) buildMetrics(rootDir string) *types.C2LanguageMetrics {
-	metrics := &types.C2LanguageMetrics{
-		// The naming consistency below does not count in the score, because more than
-		// half of the names it reports are fine (see tsNamingConsistency).
-		Unavailable: map[string]bool{
-			"naming_consistency": true,
-		},
-	}
+	metrics := &types.C2LanguageMetrics{}
 
 	// TypeAnnotationCoverage: inverse of any-usage rate per KLOC.
 	// TypeScript uses inference, so counting missing annotations is misleading.
@@ -126,6 +121,8 @@ func (acc *tsAccumulator) buildMetrics(rootDir string) *types.C2LanguageMetrics 
 	metrics.NullSafety = tsNullSafetyScore(strictNullChecks, acc.optionalChainCount, acc.totalLOC)
 	if acc.totalNamingChecked > 0 {
 		metrics.NamingConsistency = float64(acc.consistentNames) / float64(acc.totalNamingChecked) * toPercentTS
+	} else {
+		metrics.Unavailable = map[string]bool{"naming_consistency": true}
 	}
 	metrics.TotalFunctions = acc.totalFunctions
 	metrics.TotalIdentifiers = acc.totalNamingChecked
@@ -353,121 +350,84 @@ func isTSCommonNumeric(value string) bool {
 	return false
 }
 
-// tsNamingConsistency checks TypeScript naming conventions:
-//   - Functions and methods: camelCase (lowercase first letter)
-//   - Classes, interfaces, and type aliases: PascalCase (uppercase first letter)
+// nameVerdict is the result of the naming check for one declaration.
+type nameVerdict int
+
+const (
+	nameNotChecked nameVerdict = iota // neither right nor wrong
+	nameConsistent
+	nameInconsistent
+)
+
+// tsNamingConsistency checks the names of functions, methods, classes, interfaces and type
+// aliases (see tsCheckName), but not those of generator functions and abstract classes.
+// ext is the extension of the file, such as ".tsx".
 //
-// It wrongly reports computed and quoted keys ([Symbol.iterator], "~validate"), private
-// methods (#run), names that start with $, and React components, which have to start with
-// an uppercase letter. In the benchmark repos that is 461 of 794 reported names (GH#77).
-//
-// Returns (consistent, total) counts.
-func tsNamingConsistency(root *tree_sitter.Node, content []byte) (int, int) {
+// Returns (consistent, total) counts. Names that are not checked are in neither.
+func tsNamingConsistency(root *tree_sitter.Node, content []byte, ext string) (int, int) {
 	var consistent, total int
-
 	shared.WalkTree(root, func(node *tree_sitter.Node) {
-		switch node.Kind() {
-		case "function_declaration":
-			nameNode := node.ChildByFieldName("name")
-			if nameNode == nil {
-				return
-			}
-			name := shared.NodeText(nameNode, content)
-			if tsShouldSkipName(name) {
-				return
-			}
+		switch tsCheckName(node, content, ext) {
+		case nameConsistent:
+			consistent++
 			total++
-			if isTSCamelCase(name) {
-				consistent++
-			}
-
-		case "method_definition":
-			nameNode := node.ChildByFieldName("name")
-			if nameNode == nil {
-				return
-			}
-			name := shared.NodeText(nameNode, content)
-			// Skip constructor and well-known lifecycle names.
-			if name == "constructor" || tsShouldSkipName(name) {
-				return
-			}
+		case nameInconsistent:
 			total++
-			if isTSCamelCase(name) {
-				consistent++
-			}
-
-		case "class_declaration":
-			nameNode := node.ChildByFieldName("name")
-			if nameNode == nil {
-				return
-			}
-			name := shared.NodeText(nameNode, content)
-			if tsShouldSkipName(name) {
-				return
-			}
-			total++
-			if isTSPascalCase(name) {
-				consistent++
-			}
-
-		case "interface_declaration":
-			nameNode := node.ChildByFieldName("name")
-			if nameNode == nil {
-				return
-			}
-			name := shared.NodeText(nameNode, content)
-			if tsShouldSkipName(name) {
-				return
-			}
-			total++
-			if isTSPascalCase(name) {
-				consistent++
-			}
-
-		case "type_alias_declaration":
-			nameNode := node.ChildByFieldName("name")
-			if nameNode == nil {
-				return
-			}
-			name := shared.NodeText(nameNode, content)
-			if tsShouldSkipName(name) {
-				return
-			}
-			total++
-			if isTSPascalCase(name) {
-				consistent++
-			}
 		}
 	})
-
 	return consistent, total
 }
 
-// isTSCamelCase returns true if the name follows camelCase convention:
-// optional leading underscore(s) for private members, then a lowercase letter,
-// then no further underscores.
-func isTSCamelCase(name string) bool {
-	if len(name) == 0 {
-		return false
+// tsCheckName checks the name of a declaration against the TypeScript conventions: classes,
+// interfaces and type aliases in PascalCase, functions and methods in camelCase. A prefix
+// of #, _ or $ does not count.
+//
+// Not checked are names without upper and lower case, and names that the author cannot
+// choose: constructor, computed and quoted keys, and uppercase methods of an object, which
+// are mostly keys of an API, such as CallExpression in a rule for ESLint.
+//
+// An uppercase function in a .tsx file is a React component and right. In a .ts file it is
+// not checked: it is nearly always a factory, a constructor function or a decorator such as
+// Injectable, and the name does not tell those from a mistake.
+func tsCheckName(node *tree_sitter.Node, content []byte, ext string) nameVerdict {
+	kind := node.Kind()
+	isType := kind == "class_declaration" || kind == "interface_declaration" || kind == "type_alias_declaration"
+	isFunction := kind == "function_declaration"
+	if !isType && !isFunction && kind != "method_definition" {
+		return nameNotChecked
 	}
-	// Strip optional leading underscores (private-by-convention prefix).
-	stripped := strings.TrimLeft(name, "_")
-	if stripped == "" {
-		return false // e.g. "___"
+
+	name := tsNameWithoutPrefix(node.ChildByFieldName("name"), content)
+	first, size := utf8.DecodeRuneInString(name)
+	isUpper := unicode.IsUpper(first)
+	switch {
+	case size == len(name): // empty or a single letter
+		return nameNotChecked
+	case !isUpper && !unicode.IsLower(first):
+		return nameNotChecked
+	case name == "constructor" && !isType && !isFunction:
+		return nameNotChecked
+	case strings.Contains(name, "_"): // wrong in camelCase and in PascalCase
+		return nameInconsistent
+	case isUpper == isType:
+		return nameConsistent
+	case isFunction && ext == ".tsx":
+		return nameConsistent
+	case isFunction || (!isType && node.Parent().Kind() == "object"):
+		return nameNotChecked
 	}
-	return unicode.IsLower(rune(stripped[0])) && !strings.Contains(stripped, "_")
+	return nameInconsistent
 }
 
-// isTSPascalCase returns true if the name follows PascalCase convention:
-// starts with an uppercase letter and contains no underscores.
-func isTSPascalCase(name string) bool {
-	if len(name) == 0 {
-		return false
+// tsNameWithoutPrefix returns a name without its leading #, _ and $, or "" for a key that
+// is computed, quoted or a number.
+func tsNameWithoutPrefix(nameNode *tree_sitter.Node, content []byte) string {
+	if nameNode == nil {
+		return ""
 	}
-	return unicode.IsUpper(rune(name[0])) && !strings.Contains(name, "_")
-}
-
-// tsShouldSkipName returns true if the identifier should be excluded from naming checks.
-func tsShouldSkipName(name string) bool {
-	return len(name) <= 1 || name == "_"
+	switch nameNode.Kind() {
+	case "identifier", "type_identifier", "property_identifier", "private_property_identifier":
+		return strings.TrimLeft(shared.NodeText(nameNode, content), "#_$")
+	}
+	return ""
 }

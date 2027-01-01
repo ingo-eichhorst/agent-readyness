@@ -104,6 +104,8 @@ func (acc *pyAccumulator) buildMetrics(rootDir string) *types.C2LanguageMetrics 
 	}
 	if acc.totalIdentifiers > 0 {
 		metrics.NamingConsistency = float64(acc.consistentNames) / float64(acc.totalIdentifiers) * toPercentPy
+	} else {
+		metrics.Unavailable["naming_consistency"] = true
 	}
 
 	metrics.MagicNumberCount = acc.magicNumberCount

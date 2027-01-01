@@ -48,6 +48,8 @@ func IsPython(relPath string) bool {
 //   - *.test.ts and *.spec.ts: the defaults of jest and vitest
 //   - files below __tests__ and files called test.ts: also defaults of jest
 //   - *_test.ts: a default of the Node.js test runner and of Bun
+//   - *.e2e-spec.ts: the end-to-end tests of NestJS
+//   - *.cy.ts: the default of Cypress
 //   - type-definition tests, see IsTypeDefinition
 func IsTypeScript(relPath string) bool {
 	if IsTypeDefinition(relPath) {
@@ -61,7 +63,7 @@ func IsTypeScript(relPath string) bool {
 	if stem == "test" {
 		return !isCommand(dirs)
 	}
-	return hasAnySuffix(stem, ".test", ".spec", "_test")
+	return hasAnySuffix(stem, ".test", ".spec", "_test", ".e2e-spec", ".cy")
 }
 
 // IsTypeDefinition reports whether a TypeScript file tests type definitions.
@@ -70,13 +72,18 @@ func IsTypeScript(relPath string) bool {
 //   - *.test-d.ts: the default of tsd
 //   - files below test-d: the test directory of tsd
 //   - *.test-d.ts and *.spec-d.ts: the defaults of vitest for type checks
-//   - *.tst.ts: a default of TSTyche
+//   - *.tst.ts, and *.test.ts in __typetests__ or typetests: the defaults of
+//     TSTyche
 func IsTypeDefinition(relPath string) bool {
 	dirs, name := split(relPath)
 	if slices.Contains(dirs, "test-d") {
 		return true
 	}
 	stem := scriptExt.ReplaceAllString(name, "")
+	if len(dirs) > 0 && strings.HasSuffix(stem, ".test") {
+		parent := dirs[len(dirs)-1]
+		return parent == "__typetests__" || parent == "typetests"
+	}
 	return hasAnySuffix(stem, ".test-d", ".spec-d", ".tst")
 }
 
@@ -87,11 +94,12 @@ func split(relPath string) (dirs []string, name string) {
 	return parts[:last], parts[last]
 }
 
-// isCommand reports whether a file called "test" lies in a directory of command
-// line commands. There it is the source of the "test" command, as in
-// management/commands/test.py (Django) or src/commands/test.ts (oclif).
+// isCommand reports whether a file called "test" lies below a directory of
+// command line commands. There it is the source of a "test" command, as in
+// management/commands/test.py (Django) or src/commands/run/test.ts (oclif, which
+// nests the directories of its topics).
 func isCommand(dirs []string) bool {
-	return len(dirs) > 0 && dirs[len(dirs)-1] == "commands"
+	return slices.Contains(dirs, "commands")
 }
 
 func hasAnySuffix(s string, suffixes ...string) bool {

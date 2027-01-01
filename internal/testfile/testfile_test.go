@@ -62,6 +62,9 @@ func TestIsTypeScript(t *testing.T) {
 		{"src/App.TEST.ts", true},
 		// Node.js and Bun
 		{"src/test/push_test.ts", true},
+		// NestJS and Cypress
+		{"test/app.e2e-spec.ts", true},
+		{"cypress/e2e/login.cy.ts", true},
 		// Type-definition tests
 		{"index.test-d.ts", true},
 		{"types/order.tst.ts", true},
@@ -75,6 +78,7 @@ func TestIsTypeScript(t *testing.T) {
 		{"packages/test/src/index.ts", false},
 		// The "test" command of a command line tool
 		{"src/commands/test.ts", false},
+		{"src/commands/apex/run/test.ts", false},
 		// Ordinary source with "test" in the name
 		{"src/testing.ts", false},
 		{"src/latest.ts", false},
@@ -107,12 +111,15 @@ func TestIsTypeDefinition(t *testing.T) {
 		{"src/app.spec-d.ts", true},
 		// TSTyche
 		{"dtslint/Array.tst.ts", true},
+		{"src/__typetests__/app.test.ts", true},
+		{"typetests/app.test.ts", true},
 
 		// These tests run
 		{"src/app.test.ts", false},
 		{"src/addDays/test.ts", false},
 		{"src/__tests__/app.ts", false},
 		// Ordinary source
+		{"src/__typetests__/helpers.ts", false},
 		{"index.d.ts", false},
 		{"src/test-d.ts", false},
 		{"src/latest-d.ts", false},

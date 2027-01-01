@@ -2,6 +2,8 @@ package scoring
 
 import (
 	"math"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
@@ -403,32 +405,79 @@ func TestScoreC1_PoorCodebase(t *testing.T) {
 	}
 }
 
-func TestScoreC1_EmptyCouplingMaps(t *testing.T) {
-	s := &Scorer{Config: DefaultConfig()}
-	ar := &types.AnalysisResult{
-		Name:     "code-health",
-		Category: "C1",
-		Metrics: map[string]types.CategoryMetrics{
-			"c1": &types.C1Metrics{
-				CyclomaticComplexity: types.MetricSummary{Avg: 3.0},
-				FunctionLength:       types.MetricSummary{Avg: 10.0},
-				FileSize:             types.MetricSummary{Avg: 100.0},
-				AfferentCoupling:     nil,
-				EfferentCoupling:     map[string]int{},
-				DuplicationRate:      0.0,
-			},
-		},
+// Coupling and import complexity are measured in Go only. Without Go they drop out of the
+// average, and the other metrics share their weight.
+func TestScore_NotMeasuredIsNotAvailable(t *testing.T) {
+	c1 := &types.C1Metrics{
+		CyclomaticComplexity: types.MetricSummary{Avg: 10},
+		FunctionLength:       types.MetricSummary{Avg: 30},
+		FileSize:             types.MetricSummary{Avg: 300, Max: 900},
+		LargeFilePct:         15,
+		DuplicationRate:      8,
+		AfferentCoupling:     nil,
+		EfferentCoupling:     map[string]int{},
 	}
-	got := scoreCategory(s, ar)
+	c3 := &types.C3Metrics{
+		MaxDirectoryDepth: 5,
+		ModuleFanout:      types.MetricSummary{Avg: 6},
+		CircularDeps:      [][]string{{"a", "b"}},
+		DeadExports:       make([]types.DeadExport, 15),
+	}
+	tests := []struct {
+		category string
+		metrics  map[string]types.CategoryMetrics
+		missing  []string
+	}{
+		{"C1", map[string]types.CategoryMetrics{"c1": c1}, []string{"afferent_coupling_avg", "efferent_coupling_avg"}},
+		{"C3", map[string]types.CategoryMetrics{"c3": c3}, []string{"import_complexity_avg"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.category, func(t *testing.T) {
+			s := &Scorer{Config: DefaultConfig()}
+			got := scoreCategory(s, &types.AnalysisResult{Category: tt.category, Metrics: tt.metrics})
 
-	// Empty maps -> raw value 0 -> should get top score for coupling
-	for _, ss := range got.SubScores {
-		if ss.MetricName == "afferent_coupling_avg" || ss.MetricName == "efferent_coupling_avg" {
-			if ss.RawValue != 0 {
-				t.Errorf("%s raw value = %v, want 0", ss.MetricName, ss.RawValue)
+			var missing []string
+			var sum, weight float64
+			for _, ss := range got.SubScores {
+				if ss.Evidence == nil {
+					t.Errorf("%s: evidence is nil, want an empty list", ss.MetricName)
+				}
+				if ss.Available {
+					sum += ss.Score * ss.Weight
+					weight += ss.Weight
+					continue
+				}
+				missing = append(missing, ss.MetricName)
+				if ss.Score != 0 || ss.RawValue != 0 || len(ss.Evidence) != 0 {
+					t.Errorf("%s = %+v, want no value, score or evidence", ss.MetricName, ss)
+				}
 			}
-			if ss.Score < 9.5 {
-				t.Errorf("%s score = %v, want >= 9.5 (top score for 0 coupling)", ss.MetricName, ss.Score)
+			if !slices.Equal(missing, tt.missing) {
+				t.Errorf("not available: %v, want %v", missing, tt.missing)
+			}
+			if want := sum / weight; math.Abs(got.Score-want) > 1e-9 {
+				t.Errorf("category score = %v, want %v, the average of the measured metrics", got.Score, want)
+			}
+		})
+	}
+}
+
+// A measured zero is a good value, not a missing one.
+func TestScore_MeasuredZeroIsAvailable(t *testing.T) {
+	s := &Scorer{Config: DefaultConfig()}
+	for category, metrics := range map[string]map[string]types.CategoryMetrics{
+		"C1": {"c1": &types.C1Metrics{AfferentCoupling: map[string]int{"app": 0}, EfferentCoupling: map[string]int{"app": 0}}},
+		"C3": {"c3": &types.C3Metrics{ImportComplexity: &types.MetricSummary{}}},
+	} {
+		got := scoreCategory(s, &types.AnalysisResult{Category: category, Metrics: metrics})
+		for _, ss := range got.SubScores {
+			if !ss.Available || ss.RawValue != 0 {
+				t.Errorf("%s = %+v, want 0 and available", ss.MetricName, ss)
+			}
+			if strings.Contains(ss.MetricName, "coupling") || ss.MetricName == "import_complexity_avg" {
+				if ss.Score != ScoreExcellent {
+					t.Errorf("%s scores %v, want %v", ss.MetricName, ss.Score, ScoreExcellent)
+				}
 			}
 		}
 	}
@@ -544,7 +593,7 @@ func TestScoreC3_Healthy(t *testing.T) {
 				MaxDirectoryDepth: 3,
 				ModuleFanout:      types.MetricSummary{Avg: 2.5},
 				CircularDeps:      nil,
-				ImportComplexity:  types.MetricSummary{Avg: 1.5},
+				ImportComplexity:  &types.MetricSummary{Avg: 1.5},
 				DeadExports:       nil,
 			},
 		},
@@ -574,7 +623,7 @@ func TestScoreC3_PoorArchitecture(t *testing.T) {
 				MaxDirectoryDepth: 8,
 				ModuleFanout:      types.MetricSummary{Avg: 12.0},
 				CircularDeps:      [][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}, {"g", "h"}},
-				ImportComplexity:  types.MetricSummary{Avg: 7.0},
+				ImportComplexity:  &types.MetricSummary{Avg: 7.0},
 				DeadExports: []types.DeadExport{
 					{Name: "a"}, {Name: "b"}, {Name: "c"}, {Name: "d"}, {Name: "e"},
 					{Name: "f"}, {Name: "g"}, {Name: "h"}, {Name: "i"}, {Name: "j"},
@@ -603,7 +652,7 @@ func TestScoreC3_MetricExtraction(t *testing.T) {
 				MaxDirectoryDepth: 5,
 				ModuleFanout:      types.MetricSummary{Avg: 4.0},
 				CircularDeps:      [][]string{{"a", "b"}, {"c", "d"}},
-				ImportComplexity:  types.MetricSummary{Avg: 3.0},
+				ImportComplexity:  &types.MetricSummary{Avg: 3.0},
 				DeadExports:       []types.DeadExport{{Name: "x"}, {Name: "y"}, {Name: "z"}},
 			},
 		},
@@ -882,7 +931,7 @@ func TestScore_FullRoundTrip(t *testing.T) {
 					MaxDirectoryDepth: 3,
 					ModuleFanout:      types.MetricSummary{Avg: 2.0},
 					CircularDeps:      nil,
-					ImportComplexity:  types.MetricSummary{Avg: 1.5},
+					ImportComplexity:  &types.MetricSummary{Avg: 1.5},
 					DeadExports:       nil,
 				},
 			},
@@ -1190,7 +1239,7 @@ func TestExtractEvidence_AllCategories(t *testing.T) {
 						MaxDirectoryDepth: 8,
 						ModuleFanout:      types.MetricSummary{Avg: 10.0, Max: 25, MaxEntity: "pkg/hub"},
 						CircularDeps:      [][]string{{"a", "b", "a"}, {"c", "d", "c"}},
-						ImportComplexity:  types.MetricSummary{Avg: 5.0, Max: 12, MaxEntity: "pkg/deep/nested"},
+						ImportComplexity:  &types.MetricSummary{Avg: 5.0, Max: 12, MaxEntity: "pkg/deep/nested"},
 						DeadExports: []types.DeadExport{
 							{Name: "UnusedFunc", File: "pkg/unused.go", Line: 10, Kind: "func"},
 							{Name: "UnusedType", File: "pkg/unused.go", Line: 20, Kind: "type"},

@@ -84,7 +84,7 @@
                         </td>
                         <td class="metric-name-cell">{{.DisplayName}}</td>
                         <td>{{.FormattedValue}}</td>
-                        <td class="score-cell score-{{.ScoreClass}}">{{printf "%.1f" .Score}}</td>
+                        <td class="score-cell{{if .Available}} score-{{.ScoreClass}}{{end}}">{{if .Available}}{{printf "%.1f" .Score}}{{else}}n/a{{end}}</td>
                         <td>{{printf "%.0f" .WeightPct}}%</td>
                         <td class="trace-cell">
                             <button class="ars-icon-btn trace-btn"
@@ -94,8 +94,8 @@
                             <button class="ars-icon-btn improve-btn{{if not .HasPrompt}} disabled{{end}}"
                                     {{if not .HasPrompt}}disabled{{end}}
                                     onclick="{{if .HasPrompt}}openModal('Improve {{.DisplayName}}', document.getElementById('prompt-{{.Key}}').innerHTML){{end}}"
-                                    title="{{if .HasPrompt}}View improvement prompt{{else}}Score is already high ({{printf "%.1f" .Score}}/10){{end}}"
-                                    aria-label="{{if .HasPrompt}}Improve {{.DisplayName}}{{else}}No improvement needed{{end}}">✎</button>
+                                    title="{{if .HasPrompt}}View improvement prompt{{else if not .Available}}Not available: this metric was not measured{{else}}Score is already high ({{printf "%.1f" .Score}}/10){{end}}"
+                                    aria-label="{{if .HasPrompt}}Improve {{.DisplayName}}{{else if not .Available}}{{.DisplayName}} is not available{{else}}No improvement needed{{end}}">✎</button>
                         </td>
                     </tr>
                     <tr class="metric-details-row" data-for="{{.Key}}"{{if not .ShouldExpand}} style="display: none;"{{end}}>

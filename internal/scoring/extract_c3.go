@@ -20,13 +20,18 @@ func extractC3(ar *types.AnalysisResult) (map[string]float64, map[string]bool, m
 		c3ImportComplexityEvidence(evidence, m)
 		c3DeadExportsEvidence(evidence, m)
 
-		return map[string]float64{
-			"max_dir_depth":         float64(m.MaxDirectoryDepth),
-			"module_fanout_avg":     m.ModuleFanout.Avg,
-			"circular_deps":         float64(len(m.CircularDeps)),
-			"import_complexity_avg": m.ImportComplexity.Avg,
-			"dead_exports":          float64(len(m.DeadExports)),
-		}, evidence, []string{"max_dir_depth", "module_fanout_avg", "circular_deps", "import_complexity_avg", "dead_exports"}
+		values := map[string]float64{
+			"max_dir_depth":     float64(m.MaxDirectoryDepth),
+			"module_fanout_avg": m.ModuleFanout.Avg,
+			"circular_deps":     float64(len(m.CircularDeps)),
+			"dead_exports":      float64(len(m.DeadExports)),
+		}
+		// Only Go is measured. Without a value, a metric is not available.
+		if m.ImportComplexity != nil {
+			values["import_complexity_avg"] = m.ImportComplexity.Avg
+		}
+
+		return values, evidence, []string{"max_dir_depth", "module_fanout_avg", "circular_deps", "import_complexity_avg", "dead_exports"}
 	})
 }
 
@@ -80,7 +85,7 @@ func describeCycleGroup(group []string) string {
 
 // c3ImportComplexityEvidence adds evidence for the worst import complexity.
 func c3ImportComplexityEvidence(evidence map[string][]types.EvidenceItem, m *types.C3Metrics) {
-	if m.ImportComplexity.MaxEntity == "" {
+	if m.ImportComplexity == nil || m.ImportComplexity.MaxEntity == "" {
 		return
 	}
 	evidence["import_complexity_avg"] = []types.EvidenceItem{{

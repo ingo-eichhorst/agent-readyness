@@ -11,12 +11,12 @@ import (
 
 // C6 metric color thresholds.
 const (
-	c6TestRatioRed        = 0.2
-	c6TestRatioYellow     = 0.5
-	c6CoverageRed         = 40.0
-	c6CoverageYellow      = 70.0
-	c6IsolationRed        = 50.0
-	c6IsolationYellow     = 80.0
+	c6TestRatioRed         = 0.2
+	c6TestRatioYellow      = 0.5
+	c6CoverageRed          = 40.0
+	c6CoverageYellow       = 70.0
+	c6IsolationRed         = 50.0
+	c6IsolationYellow      = 80.0
 	c6AssertionNoThreshold = 999.0 // Sentinel: no meaningful yellow/red threshold
 )
 

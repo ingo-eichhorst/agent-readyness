@@ -200,6 +200,10 @@ func TestDocumentationFiles_Symlinks(t *testing.T) {
 		if analyzeChangelog(dir) || analyzeContributing(dir) {
 			t.Error("files outside the root must not count")
 		}
+	})
+	t.Run("diagram out of the root", func(t *testing.T) {
+		dir := t.TempDir()
+		symlink(t, filepath.Join(outside, "secret.txt"), dir, "README.md")
 		if analyzeDiagrams(dir) {
 			t.Error("a diagram outside the root must not count")
 		}

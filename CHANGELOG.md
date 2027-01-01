@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A scan warns when C5 could not read the whole git history. Before, it used what it had read and did not say so. The warning goes to stderr with `--json`, and the JSON output does not change
   - `git log` needed more than 25 seconds, or failed after some commits: the warning gives the number of commits used, and the reason of a failure. The last commit before the cut no longer counts, because some of its files can be missing
   - The date of the last commit could not be read within 5 seconds, or at all, and today's date was used
+- The search for duplicated code (C1) no longer compares every pair of equal blocks, which took minutes and more than 10 GB of memory on large repositories such as wazero. The duplication rate and its evidence stay the same
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - `--json` no longer fails with "unsupported value: NaN" in these cases:
   - No commit in the analysed period changes a line, for example because all files are empty or the only commit is a rename or a mode change. `hotspot_concentration` is 0 then. The terminal showed "NaN%" and gave the metric the lowest score, so C5 rises for such a repository

@@ -443,27 +443,15 @@ func detectModulePath(pkgs []*parser.ParsedPackage) string {
 // - dupMinStatements=3: Reduces false positives from trivial assignments/returns
 // - dupMinLines=6: Focuses on substantial duplicated logic worth refactoring
 //
-// Returns the list of duplicate blocks and the duplication rate (% of lines duplicated).
-// stmtSeq represents a hashed statement sequence with its source location.
-type stmtSeq struct {
-	hash      uint64
-	file      string
-	startLine int
-	endLine   int
-}
-
-// analyzeDuplication detects duplicate code blocks using AST statement-sequence hashing.
+// Returns the longest duplicate blocks and the duplication rate (% of lines duplicated).
 func analyzeDuplication(pkgs []*parser.ParsedPackage) ([]types.DuplicateBlock, float64) {
 	sequences, totalLines := collectStatementSequences(pkgs)
-	groups := groupByHash(sequences, func(s stmtSeq) uint64 { return s.hash })
-	blocks, duplicatedLines := findDuplicatePairs(groups)
-	rate := computeDuplicationRate(duplicatedLines, totalLines)
-	return blocks, rate
+	return findDuplicates(sequences, totalLines, dupMaxBlocks)
 }
 
 // collectStatementSequences extracts all hashed statement windows from packages.
-func collectStatementSequences(pkgs []*parser.ParsedPackage) ([]stmtSeq, int) {
-	var sequences []stmtSeq
+func collectStatementSequences(pkgs []*parser.ParsedPackage) ([]dupSeq, int) {
+	var sequences []dupSeq
 	totalLines := 0
 
 	for _, pkg := range pkgs {
@@ -483,7 +471,7 @@ func collectStatementSequences(pkgs []*parser.ParsedPackage) ([]stmtSeq, int) {
 }
 
 // collectBlockWindows generates sliding-window statement hashes for a single block.
-func collectBlockWindows(pkg *parser.ParsedPackage, block *ast.BlockStmt, sequences []stmtSeq) []stmtSeq {
+func collectBlockWindows(pkg *parser.ParsedPackage, block *ast.BlockStmt, sequences []dupSeq) []dupSeq {
 	for i := 0; i <= len(block.List)-dupMinStatements; i++ {
 		maxWin := len(block.List) - i
 		if maxWin > dupMaxWindowSize {
@@ -496,7 +484,7 @@ func collectBlockWindows(pkg *parser.ParsedPackage, block *ast.BlockStmt, sequen
 			if end.Line-start.Line+1 < dupMinLines {
 				continue
 			}
-			sequences = append(sequences, stmtSeq{
+			sequences = append(sequences, dupSeq{
 				hash:      hashStatements(pkg.Fset, stmts),
 				file:      start.Filename,
 				startLine: start.Line,
@@ -505,56 +493,6 @@ func collectBlockWindows(pkg *parser.ParsedPackage, block *ast.BlockStmt, sequen
 		}
 	}
 	return sequences
-}
-
-// findDuplicatePairs finds non-overlapping duplicate pairs and tracks duplicated lines.
-func findDuplicatePairs(groups [][]stmtSeq) ([]types.DuplicateBlock, map[string]map[int]bool) {
-	var blocks []types.DuplicateBlock
-	duplicatedLines := make(map[string]map[int]bool)
-
-	for _, group := range groups {
-		if len(group) < 2 {
-			continue
-		}
-		for i := 0; i < len(group); i++ {
-			for j := i + 1; j < len(group); j++ {
-				a, b := group[i], group[j]
-				if a.file == b.file && a.startLine < b.endLine && b.startLine < a.endLine {
-					continue
-				}
-				blocks = append(blocks, types.DuplicateBlock{
-					FileA: a.file, StartA: a.startLine, EndA: a.endLine,
-					FileB: b.file, StartB: b.startLine, EndB: b.endLine,
-					LineCount: a.endLine - a.startLine + 1,
-				})
-				markDuplicatedLines(duplicatedLines, a)
-				markDuplicatedLines(duplicatedLines, b)
-			}
-		}
-	}
-	return blocks, duplicatedLines
-}
-
-// markDuplicatedLines records all lines in a statement sequence as duplicated.
-func markDuplicatedLines(duplicatedLines map[string]map[int]bool, s stmtSeq) {
-	if duplicatedLines[s.file] == nil {
-		duplicatedLines[s.file] = make(map[int]bool)
-	}
-	for l := s.startLine; l <= s.endLine; l++ {
-		duplicatedLines[s.file][l] = true
-	}
-}
-
-// computeDuplicationRate calculates the percentage of lines involved in duplication.
-func computeDuplicationRate(duplicatedLines map[string]map[int]bool, totalLines int) float64 {
-	if totalLines == 0 {
-		return 0
-	}
-	dupLineCount := 0
-	for _, lines := range duplicatedLines {
-		dupLineCount += len(lines)
-	}
-	return float64(dupLineCount) / float64(totalLines) * toPercentC1
 }
 
 // hashStatements computes an FNV hash of a sequence of AST statements

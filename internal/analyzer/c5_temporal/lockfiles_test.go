@@ -91,7 +91,7 @@ func analyzeCommits(t *testing.T, commits []gitCommit) *types.C5Metrics {
 		git(c.author, date, "commit", "-q", "-m", "change")
 	}
 
-	a := NewC5Analyzer()
+	a := patientAnalyzer()
 	a.SetReferenceDate(date)
 	result, err := a.Analyze(makeTarget(dir))
 	if err != nil {

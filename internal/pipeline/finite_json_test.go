@@ -24,7 +24,7 @@ func TestRun_JSONWithoutChangedLines(t *testing.T) {
 		{"empty files", map[string]string{"pyproject.toml": "", "a.py": "", "b.py": ""}, nil},
 		{"pure rename", code, []string{"mv", "a.py", "c.py"}},
 		{"mode change", code, []string{"update-index", "--chmod=+x", "a.py"}},
-		{"commit without files", code, []string{"add", "."}},
+		{"control: commit without files", code, []string{"add", "."}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

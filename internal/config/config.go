@@ -4,7 +4,6 @@ package config
 import (
 	"fmt"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +12,10 @@ import (
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
 )
+
+// maxWeight is far above any sensible weight. Near the limit of float64 the product of
+// weight and score becomes infinite, and the composite score with it.
+const maxWeight = 1e100
 
 // ProjectConfig represents the .arsrc.yml configuration file.
 type ProjectConfig struct {
@@ -81,12 +84,12 @@ func (c *ProjectConfig) Validate() error {
 		return fmt.Errorf("unsupported config version %d (expected 1)", c.Version)
 	}
 
-	// Validate weights are finite and non-negative: YAML has .nan and .inf, and both make the
-	// composite score NaN. With several bad ones, name the same one every time.
+	// Validate weights are in range. The condition is also false for NaN, which YAML can
+	// write as .nan. With several bad ones, name the same one every time.
 	for _, name := range slices.Sorted(maps.Keys(c.Scoring.Weights)) {
 		weight := c.Scoring.Weights[name]
-		if weight < 0 || math.IsNaN(weight) || math.IsInf(weight, 0) {
-			return fmt.Errorf("weight for %q must be a finite number >= 0, got %f", name, weight)
+		if !(weight >= 0 && weight <= maxWeight) {
+			return fmt.Errorf("weight for %q must be a number from 0 to %g, got %g", name, maxWeight, weight)
 		}
 	}
 

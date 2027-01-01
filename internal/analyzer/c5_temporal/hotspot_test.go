@@ -21,15 +21,18 @@ func TestHotspotConcentration(t *testing.T) {
 		want    float64
 		files   int // number of hotspots
 	}{
+		// Controls: these never divided by 0. The parser skips binary files.
 		{"no files", nil, 0, 0},
+		{"binary file", []string{"-\t-\tlogo.png"}, 0, 0},
+		{"one changed line", []string{"1\t0\ta.py", "0\t0\tb.py"}, 100, 1},
+		{"only deleted lines", []string{"0\t3\ta.py", "0\t1\tb.py"}, 75, 1},
+
+		// Files are listed, but all with 0 changed lines.
 		{"empty files", []string{"0\t0\ta.py", "0\t0\tb.py"}, 0, 0},
 		{"pure rename", []string{"0\t0\ta.py => c.py"}, 0, 0},
 		{"pure rename into a folder", []string{"0\t0\t{old => new}/a.py"}, 0, 0},
 		{"mode change", []string{"0\t0\ta.py"}, 0, 0},
-		{"binary file", []string{"-\t-\tlogo.png"}, 0, 0},
 		{"binary and empty file", []string{"-\t-\tlogo.png", "0\t0\ta.py"}, 0, 0},
-		{"one changed line", []string{"1\t0\ta.py", "0\t0\tb.py"}, 100, 1},
-		{"only deleted lines", []string{"0\t3\ta.py", "0\t1\tb.py"}, 75, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

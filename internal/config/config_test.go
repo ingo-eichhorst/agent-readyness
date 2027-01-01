@@ -82,9 +82,9 @@ scoring:
 	}
 }
 
-// A weight that is no finite number makes the composite score NaN, which JSON cannot hold.
-func TestLoadProjectConfig_WeightIsNotFinite(t *testing.T) {
-	for _, weight := range []string{".nan", ".inf", "-.inf"} {
+// These weights make the composite score NaN or infinite, which JSON cannot hold.
+func TestLoadProjectConfig_WeightWithoutFiniteScore(t *testing.T) {
+	for _, weight := range []string{".nan", ".inf", "-.inf", "1e308"} {
 		t.Run(weight, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			content := "version: 1\nscoring:\n  weights:\n    C1: " + weight + "\n"

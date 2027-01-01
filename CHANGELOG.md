@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--json` no longer fails with "unsupported value: NaN" in these cases:
   - No commit in the analysed period changes a line, for example because all files are empty or the only commit is a rename or a mode change. `hotspot_concentration` is 0 then. The terminal showed "NaN%" and gave the metric the lowest score, so C5 rises for such a repository
   - A Cobertura report has the line rate `NaN` or `Infinity`, which means that it covers no lines. The coverage is 0 % then, as with the other coverage formats. The terminal gave it the highest score before, so C6 drops
-  - A category weight in `.arsrc.yml` is `.nan` or `.inf`. The scan now stops with a message that names the category
+  - A category weight in `.arsrc.yml` is `.nan`, `.inf` or above 1e100. The scan now stops with a message that names the category
 - A category with only perfect metrics scores 10, not 10.000000000000002
 
 ## [0.0.8] - 2026-03-12

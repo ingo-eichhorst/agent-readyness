@@ -36,7 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A type-definition test counts in the test-to-code ratio and the test file ratio. It does not count in test isolation and assertion density, because nothing in it runs. These two metrics are not available if a project has no other test files
 - The import graph behind `circular_deps` and `module_fanout_avg` was missing many imports. C3 scores can move in both directions (#94)
   - Python: relative imports (`from .b import g`) and `from package import module` are followed
-  - TypeScript: `export ... from` is followed, and so are `paths` and `baseUrl` from the nearest `tsconfig.json`, with `extends`
+  - Python: a package below `src/` is found under its own name, as in `from pkg.b import g` for `src/pkg/b.py`. This does not apply to a `src` folder that is a package itself
+  - TypeScript: `export ... from`, `import("./b")` and `import b = require("./b")` are followed, and so are imports of a `.d.ts` file by its bare name
+  - TypeScript: `paths` and `baseUrl` from the nearest `tsconfig.json` are followed, with `extends` and `references`. Aliases that stand only in `tsconfig.app.json` count, as in projects made with Vite
   - Test files are no longer part of the graph
 - `circular_deps` counts groups of files that depend on each other, not the loops a search happens to meet. One group counts as 1 whatever its size, so the number drops in repositories with a large tangle. The evidence names the size and the first members of each group, `--verbose` lists all members (#94)
 - Two scans of the same files give the same output, byte for byte, in the terminal and in JSON (with `--no-llm`). Before, the order of languages, the choice of evidence among entries of equal rank and the last digit of some scores changed from run to run (#94)

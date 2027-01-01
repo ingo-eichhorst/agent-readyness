@@ -17,6 +17,7 @@ package c3
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -32,35 +33,25 @@ func tsIsTestFile(path string) bool {
 	return shared.TsIsTestFile(path)
 }
 
-// tsBuildImportGraph builds an import graph from TypeScript files.
+// tsBuildImportGraph builds an import graph from TypeScript files without tests.
 //
-// It tracks intra-project imports only (skips node_modules/third-party).
-//
-// Circular dependency detection uses Tarjan's strongly connected components algorithm
-// (implemented in shared.DetectCycles). Tarjan's runs in O(V+E) time - linear in
-// graph size - making it efficient even for large codebases (1000+ files).
+// It tracks intra-project imports only (skips node_modules/third-party): relative
+// paths, and aliases from the tsconfig.json files below rootDir (see tsConfigs).
 //
 // Why circular dependencies matter for agents: Agents struggle to reason about
 // circular deps because they create bidirectional knowledge requirements. To modify
 // module A, the agent must understand module B, which requires understanding A,
 // creating an infinite reasoning loop. Breaking cycles into DAGs (directed acyclic
 // graphs) allows agents to reason bottom-up with confidence.
-func tsBuildImportGraph(files []*parser.ParsedTreeSitterFile) *shared.ImportGraph {
-	// Build a map from normalized path -> original dir for relative import resolution.
-	dirByNorm := make(map[string]string, len(files))
-	for _, f := range files {
-		dirByNorm[tsNormalizePath(f.RelPath)] = filepath.Dir(f.RelPath)
-	}
-	extractor := tsImportExtractor{dirByNorm: dirByNorm}
+func tsBuildImportGraph(files []*parser.ParsedTreeSitterFile, rootDir string) *shared.ImportGraph {
+	extractor := tsImportExtractor{configs: newTSConfigs(rootDir)}
 	// Pass nil importNodeTypes so every node is visited (needed for call_expression/require).
 	return buildImportGraph(files, nil, extractor)
 }
 
 // tsImportExtractor implements importExtractor for TypeScript/JavaScript source files.
-// dirByNorm maps normalized file path (graph key) to the original directory of that file,
-// which is needed to resolve relative import paths.
 type tsImportExtractor struct {
-	dirByNorm map[string]string
+	configs *tsConfigs
 }
 
 // fileToModule converts a TypeScript file rel path to its normalized path key.
@@ -68,33 +59,44 @@ func (e tsImportExtractor) fileToModule(filePath string) string {
 	return tsNormalizePath(filePath)
 }
 
+// isTestFile reports whether the file is a TypeScript test.
+func (e tsImportExtractor) isTestFile(filePath string) bool {
+	return tsIsTestFile(filepath.ToSlash(filePath))
+}
+
 // extractImports returns intra-project normalized paths imported by this AST node.
-// Only relative imports (starting with ".") are considered intra-project.
+// An import that leads to no known file is third-party, or not TypeScript.
 func (e tsImportExtractor) extractImports(node *tree_sitter.Node, content []byte, fromFile string, knownModules map[string]string) []string {
-	modulePath := tsExtractModulePath(node, content)
-	if modulePath == "" || !strings.HasPrefix(modulePath, ".") {
+	importPath := tsExtractModulePath(node, content)
+	if importPath == "" {
 		return nil
 	}
 
-	fromDir, ok := e.dirByNorm[fromFile]
-	if !ok {
-		return nil
+	fromDir := filepath.ToSlash(filepath.Dir(fromFile))
+	var candidates []string
+	if strings.HasPrefix(importPath, ".") {
+		candidates = []string{path.Join(fromDir, importPath)}
+	} else {
+		candidates = e.configs.candidates(fromDir, importPath)
 	}
 
-	resolved := filepath.Clean(filepath.Join(fromDir, modulePath))
-	resolved = strings.ReplaceAll(resolved, string(os.PathSeparator), "/")
-	normalizedResolved := tsNormalizePath(resolved)
-
-	if _, ok := knownModules[normalizedResolved]; ok {
-		return []string{normalizedResolved}
+	for _, candidate := range candidates {
+		if candidate == "." { // the scanned root itself, so its index file
+			candidate = "index"
+		}
+		module := tsNormalizePath(candidate)
+		if _, ok := knownModules[module]; ok {
+			return []string{module}
+		}
 	}
 	return nil
 }
 
-// tsExtractModulePath extracts the module path from an import or require call expression.
+// tsExtractModulePath extracts the module path from an import, a re-export
+// (export ... from) or a require call expression.
 func tsExtractModulePath(node *tree_sitter.Node, content []byte) string {
 	switch node.Kind() {
-	case "import_statement":
+	case "import_statement", "export_statement":
 		src := node.ChildByFieldName("source")
 		if src != nil {
 			return tsStripQuotes(shared.NodeText(src, content))

@@ -49,7 +49,7 @@ func TestTsBuildImportGraph(t *testing.T) {
 	}
 	defer parser.CloseAll(parsed)
 
-	graph := tsBuildImportGraph(parsed)
+	graph := tsBuildImportGraph(parsed, testDir)
 
 	// utils.ts imports from ./index: "import { User } from './index'"
 	utilsKey := tsNormalizePath("src/utils.ts")
@@ -67,18 +67,10 @@ func TestTsBuildImportGraph(t *testing.T) {
 		t.Errorf("expected utils to import index, got Forward[%s]=%v", utilsKey, utilsImports)
 	}
 
-	// index.test.ts imports from ./index
+	// index.test.ts imports ./index too, but test files are not part of the graph.
 	testKey := tsNormalizePath("src/index.test.ts")
-	testImports := graph.Forward[testKey]
-	found = false
-	for _, imp := range testImports {
-		if imp == indexKey {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Errorf("expected index.test to import index, got Forward[%s]=%v", testKey, testImports)
+	if imports := graph.Forward[testKey]; len(imports) != 0 {
+		t.Errorf("Forward[%s] = %v, want no edges from a test file", testKey, imports)
 	}
 
 	t.Logf("Import graph Forward: %v", graph.Forward)
@@ -190,10 +182,10 @@ func TestTsNormalizePath(t *testing.T) {
 		path string
 		want string
 	}{
-		{"src/index.ts", "src"},       // index files normalize to directory
+		{"src/index.ts", "src"}, // index files normalize to directory
 		{"src/utils.tsx", "src/utils"},
 		{"lib/helper.js", "lib/helper"},
-		{"src/index", "src"},          // bare index also normalizes
+		{"src/index", "src"}, // bare index also normalizes
 	}
 
 	for _, tt := range tests {

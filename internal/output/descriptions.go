@@ -457,7 +457,7 @@ var metricDescriptions = map[string]metricDescription{
 		Brief:     "Number of circular dependencies. Acyclic dependency structures are easier to understand, test, and maintain (Lakos, 1996).",
 		Threshold: strictExpandThreshold,
 		Detailed: `<h4>Definition</h4>
-<p>Counts the number of circular dependency chains where module A imports B which imports A (directly or transitively). Circular dependencies create ordering problems and make it impossible to understand modules in isolation.</p>
+<p>Counts the groups of modules that import each other, directly or through other modules. Each group counts once, whatever its size: 2 files that import each other and 100 files that do are 1 each, and the evidence shows how many modules a group has. Circular dependencies create ordering problems and make it impossible to understand modules in isolation.</p>
 
 <h4>Why It Matters for AI Agents</h4>
 <p>Circular dependencies mean agents cannot understand one module without understanding all modules in the cycle. This creates reasoning complexity that scales with cycle size. Breaking cycles allows agents to analyze and modify modules independently.</p>

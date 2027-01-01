@@ -192,40 +192,40 @@ var categoryDisplayNames = map[string]string{
 
 // metricDisplayNames maps metric identifiers to human-readable labels.
 var metricDisplayNames = map[string]string{
-	"complexity_avg":        "Complexity avg",
-	"func_length_avg":       "Func length avg",
-	"file_size_avg":         "File size avg",
-	"afferent_coupling_avg": "Afferent coupling",
-	"efferent_coupling_avg": "Efferent coupling",
-	"duplication_rate":      "Duplication rate",
-	"max_dir_depth":         "Max dir depth",
-	"module_fanout_avg":     "Module fanout avg",
-	"circular_deps":         "Circular deps",
-	"import_complexity_avg": "Import complexity",
-	"dead_exports":          "Dead exports",
-	"test_to_code_ratio":    "Test-to-code ratio",
-	"coverage_percent":      "Coverage",
-	"test_isolation":        "Test isolation",
-	"assertion_density_avg": "Assertion density",
-	"test_file_ratio":           "Test file ratio",
-	"type_annotation_coverage":  "Type annotations",
-	"naming_consistency":        "Naming consistency",
-	"magic_number_ratio":        "Magic numbers",
-	"type_strictness":           "Type strictness",
-	"null_safety":               "Null safety",
-	"churn_rate":                "Churn rate",
-	"temporal_coupling_pct":     "Temporal coupling",
-	"author_fragmentation":      "Author fragmentation",
-	"commit_stability":          "Commit stability",
-	"hotspot_concentration":     "Hotspot concentration",
+	"complexity_avg":           "Complexity avg",
+	"func_length_avg":          "Func length avg",
+	"file_size_avg":            "File size avg",
+	"afferent_coupling_avg":    "Afferent coupling",
+	"efferent_coupling_avg":    "Efferent coupling",
+	"duplication_rate":         "Duplication rate",
+	"max_dir_depth":            "Max dir depth",
+	"module_fanout_avg":        "Module fanout avg",
+	"circular_deps":            "Circular deps",
+	"import_complexity_avg":    "Import complexity",
+	"dead_exports":             "Dead exports",
+	"test_to_code_ratio":       "Test-to-code ratio",
+	"coverage_percent":         "Coverage",
+	"test_isolation":           "Test isolation",
+	"assertion_density_avg":    "Assertion density",
+	"test_file_ratio":          "Test file ratio",
+	"type_annotation_coverage": "Type annotations",
+	"naming_consistency":       "Naming consistency",
+	"magic_number_ratio":       "Magic numbers",
+	"type_strictness":          "Type strictness",
+	"null_safety":              "Null safety",
+	"churn_rate":               "Churn rate",
+	"temporal_coupling_pct":    "Temporal coupling",
+	"author_fragmentation":     "Author fragmentation",
+	"commit_stability":         "Commit stability",
+	"hotspot_concentration":    "Hotspot concentration",
 	// C4 metrics
-	"readme_word_count":     "README word count",
-	"comment_density":       "Comment density",
-	"api_doc_coverage":      "API doc coverage",
-	"changelog_present":     "CHANGELOG",
-	"examples_present":      "Examples",
-	"contributing_present":  "CONTRIBUTING",
-	"diagrams_present":      "Diagrams",
+	"readme_word_count":    "README word count",
+	"comment_density":      "Comment density",
+	"api_doc_coverage":     "API doc coverage",
+	"changelog_present":    "CHANGELOG",
+	"examples_present":     "Examples",
+	"contributing_present": "CONTRIBUTING",
+	"diagrams_present":     "Diagrams",
 	// C7 metrics
 	"intent_clarity":          "Intent clarity",
 	"modification_confidence": "Modification confidence",
@@ -358,12 +358,12 @@ func RenderRecommendations(w io.Writer, recs []recommend.Recommendation) {
 	}
 }
 
-// joinCycle formats a dependency cycle as "A -> B -> C -> A".
-func joinCycle(cycle []string) string {
-	if len(cycle) == 0 {
+// formatCycleGroup formats modules that depend on each other as "3 modules: A, B, C".
+func formatCycleGroup(group []string) string {
+	if len(group) == 0 {
 		return ""
 	}
-	return strings.Join(cycle, " -> ") + " -> " + cycle[0]
+	return fmt.Sprintf("%d modules: %s", len(group), strings.Join(group, ", "))
 }
 
 // RenderBadge prints the shields.io badge markdown to w.

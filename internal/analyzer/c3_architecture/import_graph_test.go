@@ -1,0 +1,444 @@
+package c3
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
+	"github.com/ingo-eichhorst/agent-readyness/internal/discovery"
+	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
+	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
+)
+
+// project maps file names to their content.
+type project map[string]string
+
+// targets writes the project to disk and returns its files the way a scan sees them.
+// It goes through file discovery, which decides whether a file is read at all.
+func (p project) targets(t *testing.T) []*types.AnalysisTarget {
+	t.Helper()
+	root := t.TempDir()
+	for name, content := range p {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan, err := discovery.NewWalker().Discover(root)
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+
+	var targets []*types.AnalysisTarget
+	for _, lang := range []types.Language{types.LangPython, types.LangTypeScript} {
+		target := &types.AnalysisTarget{Language: lang, RootDir: root}
+		for _, file := range scan.Files {
+			if file.Language == lang && file.Class != types.ClassExcluded {
+				target.Files = append(target.Files, types.SourceFile{
+					Path: file.Path, RelPath: file.RelPath, Language: lang, Class: file.Class,
+				})
+			}
+		}
+		if len(target.Files) > 0 {
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+// analyze runs the C3 analyzer on the project.
+func (p project) analyze(t *testing.T) *types.C3Metrics {
+	t.Helper()
+	return analyzeC3(t, p.targets(t))
+}
+
+func analyzeC3(t *testing.T, targets []*types.AnalysisTarget) *types.C3Metrics {
+	t.Helper()
+	tsParser, err := parser.NewTreeSitterParser()
+	if err != nil {
+		t.Fatalf("NewTreeSitterParser: %v", err)
+	}
+	defer tsParser.Close()
+	result, err := NewC3Analyzer(tsParser).Analyze(targets)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	return result.Metrics["c3"].(*types.C3Metrics)
+}
+
+// imports returns the forward edges of the graph of a project in one language.
+func (p project) imports(t *testing.T) map[string][]string {
+	t.Helper()
+	tsParser, err := parser.NewTreeSitterParser()
+	if err != nil {
+		t.Fatalf("NewTreeSitterParser: %v", err)
+	}
+	defer tsParser.Close()
+	targets := p.targets(t)
+	if len(targets) != 1 {
+		t.Fatalf("got %d targets, want files in exactly one language", len(targets))
+	}
+	parsed, err := tsParser.ParseTargetFiles(targets[0])
+	if err != nil {
+		t.Fatalf("ParseTargetFiles: %v", err)
+	}
+	defer parser.CloseAll(parsed)
+
+	var graph *shared.ImportGraph
+	if targets[0].Language == types.LangPython {
+		graph = pyBuildImportGraph(parsed)
+	} else {
+		graph = tsBuildImportGraph(parsed, targets[0].RootDir)
+	}
+	return graph.Forward
+}
+
+// TestC3_ImportGraphDefects holds the table in section 4 of issue #94, row by row,
+// with the value of its "Expected cycles" column.
+func TestC3_ImportGraphDefects(t *testing.T) {
+	tests := []struct {
+		name  string
+		files project
+		want  [][]string
+	}{
+		{
+			"Python: relative imports",
+			project{
+				"pkg/__init__.py": "",
+				"pkg/a.py":        "from .b import g\n",
+				"pkg/b.py":        "from .a import f\n",
+			},
+			[][]string{{"pkg.a", "pkg.b"}},
+		},
+		{
+			"Python: from package import module",
+			project{
+				"pkg/__init__.py": "",
+				"pkg/a.py":        "from pkg import b\n",
+				"pkg/b.py":        "from pkg import a\n",
+			},
+			[][]string{{"pkg.a", "pkg.b"}},
+		},
+		{
+			"TypeScript: export from",
+			project{
+				"a.ts": `export {g} from "./b"`,
+				"b.ts": `import {f} from "./a"`,
+			},
+			[][]string{{"a", "b"}},
+		},
+		{
+			"TypeScript: paths in tsconfig.json",
+			project{
+				"tsconfig.json": `{"compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["src/*"]}}}`,
+				"src/a.ts":      `import {g} from "@/b"`,
+				"src/b.ts":      `import {f} from "@/a"`,
+			},
+			[][]string{{"src/a", "src/b"}},
+		},
+		{
+			"two loops through three files are one group",
+			project{
+				"a.ts": `import "./b"`,
+				"b.ts": `import "./c"`,
+				"c.ts": `import "./a"; import "./b"`,
+			},
+			[][]string{{"a", "b", "c"}},
+		},
+		{
+			"TypeScript: cycle through a test file",
+			project{
+				"a.ts":      `import "./a.test"`,
+				"a.test.ts": `import "./a"`,
+			},
+			nil,
+		},
+		{
+			"Python: cycle through a test file",
+			project{
+				"a.py":      "import test_a\n",
+				"test_a.py": "import a\n",
+			},
+			nil,
+		},
+		{
+			"Python: imports in __init__.py",
+			project{
+				"pkg/__init__.py": "from .a import f\n",
+				"pkg/a.py":        "from pkg import VERSION\n",
+			},
+			[][]string{{"pkg", "pkg.a"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.files.analyze(t).CircularDeps; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("CircularDeps = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPyBuildImportGraph_Resolution(t *testing.T) {
+	tests := []struct {
+		name  string
+		files project
+		want  map[string][]string
+	}{
+		{
+			"dots count from the package of the file",
+			project{
+				"pkg/__init__.py": "", "pkg/top.py": "", "pkg/sub/__init__.py": "from .x import X\nfrom ..top import T\n",
+				"pkg/sub/x.py": "from . import y\nfrom .. import top\n", "pkg/sub/y.py": "from ..sub.x import X\n",
+			},
+			map[string][]string{
+				"pkg.sub":   {"pkg.sub.x", "pkg.top"},
+				"pkg.sub.x": {"pkg.sub.y", "pkg.top"},
+				"pkg.sub.y": {"pkg.sub.x"},
+			},
+		},
+		{
+			"each name is looked up on its own",
+			project{"pkg/__init__.py": "VERSION = 1\n", "pkg/b.py": "", "pkg/a.py": "from pkg import b as other, VERSION\n"},
+			map[string][]string{"pkg.a": {"pkg", "pkg.b"}},
+		},
+		{
+			"spaces around the dots",
+			project{"pkg/a.py": "from . b import f\nfrom pkg . c import g\n", "pkg/b.py": "", "pkg/c.py": ""},
+			map[string][]string{"pkg.a": {"pkg.b", "pkg.c"}},
+		},
+		{
+			"wildcard means the package",
+			project{"pkg/__init__.py": "", "pkg/b.py": "", "main.py": "from pkg import *\n"},
+			map[string][]string{"main": {"pkg"}},
+		},
+		{
+			"package without __init__.py",
+			project{"pkg/b.py": "", "pkg/a.py": "from . import b\n"},
+			map[string][]string{"pkg.a": {"pkg.b"}},
+		},
+		{
+			"the scanned root is a package",
+			project{"__init__.py": "from .a import f\n", "a.py": "from . import VERSION, b\n", "b.py": ""},
+			map[string][]string{"__init__": {"a"}, "a": {"__init__", "b"}},
+		},
+		{
+			"an import that leaves the scanned root finds nothing",
+			project{"a.py": "from .. import b\nfrom ..b import f\n", "b.py": ""},
+			map[string][]string{},
+		},
+		{
+			"an import inside a function counts",
+			project{"a.py": "def f():\n    import b\n", "b.py": ""},
+			map[string][]string{"a": {"b"}},
+		},
+		{
+			"third-party names find nothing",
+			project{"pkg/a.py": "import os\nfrom numpy import b\n", "pkg/b.py": ""},
+			map[string][]string{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.files.imports(t); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("imports = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTsBuildImportGraph_Resolution(t *testing.T) {
+	tests := []struct {
+		name  string
+		files project
+		want  map[string][]string
+	}{
+		{
+			"every form of re-export",
+			project{
+				"a.ts": "export * from './b'\nexport * as ns from './c'\nexport type {D} from './d'\nexport const own = 1\n",
+				"b.ts": "", "c.ts": "", "d.ts": "",
+			},
+			map[string][]string{"a": {"b", "c", "d"}},
+		},
+		{
+			"a folder means its index file, also at the root",
+			project{"index.ts": "", "lib/index.ts": "import '..'\n", "a.ts": "import '.'\nimport './lib'\n"},
+			map[string][]string{"a": {"index", "lib"}, "lib": {"index"}},
+		},
+		{
+			"comments, trailing commas and slashes inside strings",
+			project{
+				"tsconfig.json": "\xef\xbb\xbf{\n  // \"paths\": {}\n  /* block, */ \"compilerOptions\": {\n" +
+					"    \"outDir\": \"a\\\"//b\",\n    \"paths\": {\"@/*\": [\"./src/*\",], /* \"x\" */},\n  },\n}\n",
+				"src/a.ts": "import '@/b'\n", "src/b.ts": "",
+			},
+			map[string][]string{"src/a": {"src/b"}},
+		},
+		{
+			"exact names and the longest pattern win, targets are tried in order",
+			project{
+				"tsconfig.json": `{"compilerOptions": {"paths": {
+					"*": ["./types/*"], "@lib": ["./lib/index.ts"], "@lib/*": ["./gone/*", "./lib/*.js"], "@lib/x/*": ["./x/*"]}}}`,
+				"a.ts":         "import '@lib'\nimport '@lib/one'\nimport '@lib/x/two'\nimport 'three'\nimport 'react'\n",
+				"lib/index.ts": "", "lib/one.ts": "", "lib/x/two.ts": "", "x/two.ts": "", "types/three.ts": "",
+			},
+			map[string][]string{"a": {"lib", "lib/one", "x/two", "types/three"}},
+		},
+		{
+			"of two patterns that fit equally well the first in the file wins",
+			project{
+				"tsconfig.json": `{"compilerOptions": {"paths": {"*.gen": ["./gen/*"], "*": ["./src/*"]}}}`,
+				"a.ts":          "import 'x.gen'\n", "gen/x.ts": "", "src/x.gen.ts": "",
+			},
+			map[string][]string{"a": {"gen/x"}},
+		},
+		{
+			"paths start at baseUrl, and baseUrl alone is enough",
+			project{
+				"tsconfig.json": `{"compilerOptions": {"baseUrl": "./src", "paths": {"~/*": ["util/*"]}}}`,
+				"src/a.ts":      "import '~/b'\nimport 'util/c'\n", "src/util/b.ts": "", "src/util/c.ts": "",
+			},
+			map[string][]string{"src/a": {"src/util/b", "src/util/c"}},
+		},
+		{
+			"baseUrl is not tried after a pattern matched",
+			project{
+				"tsconfig.json": `{"compilerOptions": {"baseUrl": ".", "paths": {"lib/*": ["gone/*"]}}}`,
+				"a.ts":          "import 'lib/b'\n", "lib/b.ts": "",
+			},
+			map[string][]string{},
+		},
+		{
+			"extends: paths stay relative to the file that declares them",
+			project{
+				"configs/base.json":          `{"compilerOptions": {"paths": {"#core/*": ["../packages/core/src/*"]}}}`,
+				"packages/app/tsconfig.json": `{"extends": "../../configs/base"}`,
+				"packages/app/src/a.ts":      "import '#core/b'\n", "packages/core/src/b.ts": "",
+			},
+			map[string][]string{"packages/app/src/a": {"packages/core/src/b"}},
+		},
+		{
+			"extends: in a list the last entry wins, packages are skipped",
+			project{
+				"one.json":      `{"compilerOptions": {"paths": {"@/*": ["./one/*"]}}}`,
+				"two.json":      `{"compilerOptions": {"paths": {"@/*": ["./two/*"]}}}`,
+				"tsconfig.json": `{"extends": ["./one.json", "./two.json", "@tsconfig/node22/tsconfig.json"]}`,
+				"a.ts":          "import '@/b'\n", "one/b.ts": "", "two/b.ts": "",
+			},
+			map[string][]string{"a": {"two/b"}},
+		},
+		{
+			"extends: the name is tried as it is before .json is added",
+			project{
+				"base.jsonc":    `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+				"tsconfig.json": `{"extends": "./base.jsonc"}`,
+				"a.ts":          "import '@/b'\n", "src/b.ts": "",
+			},
+			map[string][]string{"a": {"src/b"}},
+		},
+		{
+			"extends: an empty paths removes the inherited aliases, null keeps them",
+			project{
+				"base.json":         `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+				"one/tsconfig.json": `{"extends": "../base.json", "compilerOptions": {"paths": {}}}`,
+				"two/tsconfig.json": `{"extends": "../base.json", "compilerOptions": {"paths": null}}`,
+				"one/a.ts":          "import '@/b'\n", "two/a.ts": "import '@/b'\n", "src/b.ts": "",
+			},
+			map[string][]string{"two/a": {"src/b"}},
+		},
+		{
+			"extends: configs that extend each other end",
+			project{
+				"tsconfig.json": `{"extends": "./other.json", "compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+				"other.json":    `{"extends": "./tsconfig.json"}`,
+				"src/a.ts":      "import '@/b'\n", "src/b.ts": "",
+			},
+			map[string][]string{"src/a": {"src/b"}},
+		},
+		{
+			"each package uses its nearest tsconfig.json",
+			project{
+				"tsconfig.json":     `{"compilerOptions": {"paths": {"@/*": ["./*"]}}}`,
+				"one/tsconfig.json": `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+				"two/tsconfig.json": `{}`,
+				"b.ts":              "", "one/src/b.ts": "", "one/src/a.ts": "import '@/b'\n",
+				"two/a.ts": "import '@/b'\n", "three/deep/a.ts": "import '@/b'\n",
+			},
+			map[string][]string{"one/src/a": {"one/src/b"}, "three/deep/a": {"b"}},
+		},
+		{
+			"a broken tsconfig.json gives no aliases and no error",
+			project{"tsconfig.json": `{"compilerOptions": {"paths": "`, "a.ts": "import '@/b'\nimport './b'\n", "b.ts": ""},
+			map[string][]string{"a": {"b"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.files.imports(t); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("imports = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestTSConfigs_LargeFile checks that a config that is too large is left out, and that
+// a large one within the limit is read once and not again for every import.
+func TestTSConfigs_LargeFile(t *testing.T) {
+	entries := make([]string, 0, 50_000)
+	for i := range cap(entries) {
+		entries = append(entries, fmt.Sprintf(`"p%05d/*":["x"]`, i))
+	}
+	config := `{"compilerOptions": {"paths": {"@/*": ["./*"], ` + strings.Join(entries, ",") + `}}}`
+	if len(config) > maxTSConfigBytes {
+		t.Fatalf("config has %d bytes, want it within the limit", len(config))
+	}
+	imports := strings.Repeat("import 'third-party'\n", 500) + "import '@/b'\n"
+
+	files := project{"tsconfig.json": config, "a.ts": imports, "b.ts": ""}
+	start := time.Now()
+	if got, want := files.imports(t), map[string][]string{"a": {"b"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("imports = %v, want %v", got, want)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Errorf("building the graph took %v", elapsed)
+	}
+
+	files["tsconfig.json"] += strings.Repeat(" ", maxTSConfigBytes)
+	if got := files.imports(t); len(got) != 0 {
+		t.Errorf("imports = %v, want no aliases from a file over the limit", got)
+	}
+}
+
+// TestC3_SameResultEveryRun scans a project where ties and several groups leave room
+// for the random order of Go maps.
+func TestC3_SameResultEveryRun(t *testing.T) {
+	targets := project{
+		"tsconfig.json": `{"compilerOptions": {"paths": {"@/*": ["./ts/*"], "@/*.js": ["./ts/*"]}}}`,
+		"ts/a.ts":       "import '@/b.js'\n", "ts/b.ts": "import './a'\n",
+		"ts/c.ts": "import './d'\n", "ts/d.ts": "import './c'\n",
+		"py/a.py": "from . import b, c\n", "py/b.py": "from . import c, a\n", "py/c.py": "from . import a, b\n",
+		"py/x.py": "from . import y, a\n", "py/y.py": "from . import x, b\n",
+	}.targets(t)
+
+	first := analyzeC3(t, targets)
+	if len(first.CircularDeps) != 4 {
+		t.Fatalf("CircularDeps = %v, want 4 groups", first.CircularDeps)
+	}
+	for run := 2; run <= 20; run++ {
+		if again := analyzeC3(t, targets); !reflect.DeepEqual(again, first) {
+			t.Fatalf("run %d differs:\n%+v\nfirst:\n%+v", run, again, first)
+		}
+	}
+}

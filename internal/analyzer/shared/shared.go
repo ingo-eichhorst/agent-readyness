@@ -4,8 +4,10 @@
 package shared
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -32,7 +34,7 @@ func BuildImportGraph(pkgs []*parser.ParsedPackage, modulePath string) *ImportGr
 		if pkg.ForTest != "" {
 			continue // skip test packages for coupling analysis
 		}
-		for importPath := range pkg.Imports {
+		for _, importPath := range slices.Sorted(maps.Keys(pkg.Imports)) {
 			if strings.HasPrefix(importPath, modulePath) {
 				g.Forward[pkg.PkgPath] = append(g.Forward[pkg.PkgPath], importPath)
 				g.Reverse[importPath] = append(g.Reverse[importPath], pkg.PkgPath)

@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Python: `test.py`, `tests.py`, `tests_*.py`. TypeScript: `test.ts`, `*_test.ts`, `*.e2e-spec.ts`, `*.cy.ts`, and the type-definition tests `*.test-d.ts`, `*.spec-d.ts`, `*.tst.ts`, files below `test-d/` and `*.test.ts` in `__typetests__/` or `typetests/`. A file called `test` below a directory `commands` stays source code
   - File discovery and all analyzers share one rule per language, so `conftest.py` and files below `__tests__/` are test files in C2 and C4 too
   - A type-definition test counts in the test-to-code ratio and the test file ratio. It does not count in test isolation and assertion density, because nothing in it runs. These two metrics are not available if a project has no other test files
+- The import graph behind `circular_deps` and `module_fanout_avg` was missing many imports. C3 scores can move in both directions (#94)
+  - Python: relative imports (`from .b import g`) and `from package import module` are followed
+  - TypeScript: `export ... from` is followed, and so are `paths` and `baseUrl` from the nearest `tsconfig.json`, with `extends`
+  - Test files are no longer part of the graph
+- `circular_deps` counts groups of files that depend on each other, not the loops a search happens to meet. One group counts as 1 whatever its size, so the number drops in repositories with a large tangle. The evidence names the size and the first members of each group, `--verbose` lists all members (#94)
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - A category with only perfect metrics scores 10, not 10.000000000000002
 

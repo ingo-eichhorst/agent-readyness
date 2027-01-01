@@ -140,7 +140,7 @@ type C3Metrics struct {
 	MaxDirectoryDepth int
 	AvgDirectoryDepth float64
 	ModuleFanout      MetricSummary // avg refs per module
-	CircularDeps      [][]string    // each cycle as list of package paths
+	CircularDeps      [][]string    // groups of packages or files that depend on each other, members sorted
 	ImportComplexity  MetricSummary // avg relative path segments
 	DeadExports       []DeadExport  // unreferenced exported symbols
 }

@@ -11,12 +11,12 @@ import (
 
 // C6 metric color thresholds.
 const (
-	c6TestRatioRed        = 0.2
-	c6TestRatioYellow     = 0.5
-	c6CoverageRed         = 40.0
-	c6CoverageYellow      = 70.0
-	c6IsolationRed        = 50.0
-	c6IsolationYellow     = 80.0
+	c6TestRatioRed         = 0.2
+	c6TestRatioYellow      = 0.5
+	c6CoverageRed          = 40.0
+	c6CoverageYellow       = 70.0
+	c6IsolationRed         = 50.0
+	c6IsolationYellow      = 80.0
 	c6AssertionNoThreshold = 999.0 // Sentinel: no meaningful yellow/red threshold
 )
 
@@ -46,11 +46,16 @@ func renderC6(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 		fmt.Fprintf(w, "  Coverage:            n/a (no coverage data found)\n")
 	}
 
-	iso := colorForFloatInverse(m.TestIsolation, c6IsolationRed, c6IsolationYellow)
-	iso.Fprintf(w, "  Test isolation:      %.0f%%\n", m.TestIsolation)
+	if m.OnlyTypeDefinitionTests() {
+		fmt.Fprintln(w, "  Test isolation:      n/a (only type-definition tests)")
+		fmt.Fprintln(w, "  Assertion density:   n/a (only type-definition tests)")
+	} else {
+		iso := colorForFloatInverse(m.TestIsolation, c6IsolationRed, c6IsolationYellow)
+		iso.Fprintf(w, "  Test isolation:      %.0f%%\n", m.TestIsolation)
 
-	ad := colorForFloat(m.AssertionDensity.Avg, c6AssertionNoThreshold, c6AssertionNoThreshold)
-	ad.Fprintf(w, "  Assertion density:   %.1f avg\n", m.AssertionDensity.Avg)
+		ad := colorForFloat(m.AssertionDensity.Avg, c6AssertionNoThreshold, c6AssertionNoThreshold)
+		ad.Fprintf(w, "  Assertion density:   %.1f avg\n", m.AssertionDensity.Avg)
+	}
 
 	// Verbose: per-test function details
 	if verbose && len(m.TestFunctions) > 0 {

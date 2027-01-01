@@ -706,6 +706,50 @@ func TestScoreC6_MissingCoverage(t *testing.T) {
 	}
 }
 
+// Isolation and assertion density cannot be measured if nothing runs. They must
+// not count as zero, as they do for a test file without assertions.
+func TestScoreC6_OnlyTypeDefinitionTests(t *testing.T) {
+	tests := []struct {
+		name          string
+		typeTestFiles int
+		want          bool
+	}{
+		{"all tests are type definitions", 2, false},
+		{"one test file runs", 1, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &Scorer{Config: DefaultConfig()}
+			got := scoreCategory(s, &types.AnalysisResult{
+				Category: "C6",
+				Metrics: map[string]types.CategoryMetrics{
+					"c6": &types.C6Metrics{
+						TestFileCount:               2,
+						TypeDefinitionTestFileCount: tt.typeTestFiles,
+						SourceFileCount:             2,
+						TestToCodeRatio:             0.5,
+						CoveragePercent:             -1,
+					},
+				},
+			})
+
+			for _, ss := range got.SubScores {
+				switch ss.MetricName {
+				case "test_isolation", "assertion_density_avg":
+					if ss.Available != tt.want {
+						t.Errorf("%s available = %v, want %v", ss.MetricName, ss.Available, tt.want)
+					}
+				case "test_to_code_ratio", "test_file_ratio":
+					if !ss.Available {
+						t.Errorf("%s should be available", ss.MetricName)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestScoreC6_ZeroSourceFiles(t *testing.T) {
 	s := &Scorer{Config: DefaultConfig()}
 	ar := &types.AnalysisResult{

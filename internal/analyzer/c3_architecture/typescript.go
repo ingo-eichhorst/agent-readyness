@@ -29,26 +29,7 @@ import (
 
 // tsIsTestFile checks if a TypeScript file path indicates a test file.
 func tsIsTestFile(path string) bool {
-	lower := strings.ToLower(path)
-	base := lower
-	parts := strings.Split(lower, "/")
-	if len(parts) > 0 {
-		base = parts[len(parts)-1]
-	}
-
-	// Check __tests__ directory
-	for _, p := range parts {
-		if p == "__tests__" {
-			return true
-		}
-	}
-
-	return strings.HasSuffix(base, ".test.ts") ||
-		strings.HasSuffix(base, ".spec.ts") ||
-		strings.HasSuffix(base, ".test.tsx") ||
-		strings.HasSuffix(base, ".spec.tsx") ||
-		strings.HasSuffix(base, ".test.js") ||
-		strings.HasSuffix(base, ".spec.js")
+	return shared.TsIsTestFile(path)
 }
 
 // tsBuildImportGraph builds an import graph from TypeScript files.

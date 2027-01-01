@@ -53,6 +53,10 @@ func c6RawValues(m *types.C6Metrics) (map[string]float64, map[string]bool) {
 	if m.TestFileCount == 0 {
 		unavailable["test_isolation"] = true
 	}
+	if m.OnlyTypeDefinitionTests() {
+		unavailable["test_isolation"] = true
+		unavailable["assertion_density_avg"] = true
+	}
 
 	return rawValues, unavailable
 }

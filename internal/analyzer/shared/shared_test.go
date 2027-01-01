@@ -173,7 +173,7 @@ func TestTsIsTestFile(t *testing.T) {
 		// Negative cases
 		{"foo.ts", false},
 		{"testing.ts", false},
-		{"test.ts", false},
+		{"test.ts", true}, // a default of jest
 		{"spec.ts", false},
 		{"foo.tests.ts", false},
 		{"src/module/utils.ts", false},

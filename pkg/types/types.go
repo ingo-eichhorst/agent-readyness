@@ -64,23 +64,23 @@ type DiscoveredFile struct {
 
 // ScanResult holds the output of the file discovery phase.
 type ScanResult struct {
-	RootDir        string              // Absolute path to project root
-	TotalFiles     int                 // Total files discovered
-	SourceCount    int                 // Number of source files
-	TestCount      int                 // Number of test files
-	GeneratedCount int                 // Number of generated files
-	VendorCount    int                 // Number of vendor-excluded files
-	GitignoreCount int                 // Number of gitignore-excluded files
-	SkippedCount   int                 // Files/dirs skipped due to errors (permission denied, broken paths, etc.)
-	SymlinkCount   int                 // Symlinks detected and skipped
-	Files          []DiscoveredFile    // All discovered files
-	PerLanguage    map[Language]int    // Source file count per language
+	RootDir        string           // Absolute path to project root
+	TotalFiles     int              // Total files discovered
+	SourceCount    int              // Number of source files
+	TestCount      int              // Number of test files
+	GeneratedCount int              // Number of generated files
+	VendorCount    int              // Number of vendor-excluded files
+	GitignoreCount int              // Number of gitignore-excluded files
+	SkippedCount   int              // Files/dirs skipped due to errors (permission denied, broken paths, etc.)
+	SymlinkCount   int              // Symlinks detected and skipped
+	Files          []DiscoveredFile // All discovered files
+	PerLanguage    map[Language]int // Source file count per language
 }
 
 // AnalysisResult holds the output of a single analysis pass (Phase 2).
 type AnalysisResult struct {
-	Name     string                 // Name of the analysis (e.g., "complexity")
-	Category string                 // Category identifier (e.g., "C1", "C3", "C6")
+	Name     string                     // Name of the analysis (e.g., "complexity")
+	Category string                     // Category identifier (e.g., "C1", "C3", "C6")
 	Metrics  map[string]CategoryMetrics // Analysis metrics
 }
 
@@ -124,10 +124,10 @@ type C1Metrics struct {
 	CyclomaticComplexity MetricSummary
 	FunctionLength       MetricSummary
 	FileSize             MetricSummary
-	LargeFilePct         float64          // percentage of files > 500 LOC
-	AfferentCoupling     map[string]int   // pkg path -> incoming dep count
-	EfferentCoupling     map[string]int   // pkg path -> outgoing dep count
-	DuplicationRate      float64          // percentage 0-100
+	LargeFilePct         float64        // percentage of files > 500 LOC
+	AfferentCoupling     map[string]int // pkg path -> incoming dep count
+	EfferentCoupling     map[string]int // pkg path -> outgoing dep count
+	DuplicationRate      float64        // percentage 0-100
 	DuplicatedBlocks     []DuplicateBlock
 	Functions            []FunctionMetric // per-function detail
 }
@@ -185,14 +185,15 @@ func (*C2Metrics) IsCategoryMetrics() {}
 
 // C6Metrics holds Testing Infrastructure metric results.
 type C6Metrics struct {
-	TestFileCount    int
-	SourceFileCount  int
-	TestToCodeRatio  float64          // test LOC / source LOC
-	CoveragePercent  float64          // -1 if not available
-	CoverageSource   string           // "go-cover", "lcov", "cobertura", "none"
-	TestIsolation    float64          // percentage of tests without external deps
-	AssertionDensity MetricSummary    // assertions per test function
-	TestFunctions    []TestFunctionMetric
+	TestFileCount               int
+	TypeDefinitionTestFileCount int // part of TestFileCount, e.g. *.test-d.ts
+	SourceFileCount             int
+	TestToCodeRatio             float64       // test LOC / source LOC
+	CoveragePercent             float64       // -1 if not available
+	CoverageSource              string        // "go-cover", "lcov", "cobertura", "none"
+	TestIsolation               float64       // percentage of tests without external deps
+	AssertionDensity            MetricSummary // assertions per test function
+	TestFunctions               []TestFunctionMetric
 }
 
 // TestFunctionMetric holds per-test-function data.
@@ -207,6 +208,13 @@ type TestFunctionMetric struct {
 
 // IsCategoryMetrics marks C6Metrics as a CategoryMetrics implementation.
 func (*C6Metrics) IsCategoryMetrics() {}
+
+// OnlyTypeDefinitionTests reports whether all test files test type definitions.
+// Nothing in them runs, so isolation and assertions per test function cannot be
+// measured. They are not available then, which is different from zero.
+func (m *C6Metrics) OnlyTypeDefinitionTests() bool {
+	return m.TestFileCount > 0 && m.TestFileCount == m.TypeDefinitionTestFileCount
+}
 
 // C5Metrics holds Temporal & Operational Dynamics metric results.
 type C5Metrics struct {
@@ -320,14 +328,14 @@ type C7TaskResult struct {
 
 // C7MetricResult holds results for a single MECE metric.
 type C7MetricResult struct {
-	MetricID     string           // e.g., "task_execution_consistency"
-	MetricName   string           // e.g., "Task Execution Consistency"
-	Score        int              // 1-10
-	Status       string           // completed, timeout, error
-	Duration     float64          // seconds
-	Reasoning    string           // scoring rationale
-	Samples      []string         // sample descriptions used
-	DebugSamples []C7DebugSample  `json:"debug_samples,omitempty"` // only present when debug active
+	MetricID     string          // e.g., "task_execution_consistency"
+	MetricName   string          // e.g., "Task Execution Consistency"
+	Score        int             // 1-10
+	Status       string          // completed, timeout, error
+	Duration     float64         // seconds
+	Reasoning    string          // scoring rationale
+	Samples      []string        // sample descriptions used
+	DebugSamples []C7DebugSample `json:"debug_samples,omitempty"` // only present when debug active
 }
 
 // C7IndicatorMatch records one heuristic indicator check during scoring.

@@ -504,3 +504,35 @@ func assertFile(t *testing.T, fileMap map[string]types.DiscoveredFile, relPath s
 		t.Errorf("file %q: ExcludeReason = %q, want %q", relPath, f.ExcludeReason, wantReason)
 	}
 }
+
+// A test file can be recognised by its directory, so the walker has to pass the
+// path relative to the root and not only the name.
+func TestDiscoverTestDirectories(t *testing.T) {
+	root := t.TempDir()
+	testFiles := []string{"src/__tests__/app.ts", "types/test-d/index.ts"}
+	sourceFiles := []string{"src/app.ts", "src/commands/test.ts", "manage/commands/test.py"}
+	for _, relPath := range append(append([]string{}, testFiles...), sourceFiles...) {
+		path := filepath.Join(root, filepath.FromSlash(relPath))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, err := NewWalker().Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() returned error: %v", err)
+	}
+	fileMap := make(map[string]types.DiscoveredFile)
+	for _, f := range result.Files {
+		fileMap[f.RelPath] = f
+	}
+	for _, relPath := range testFiles {
+		assertFile(t, fileMap, filepath.FromSlash(relPath), types.ClassTest, "")
+	}
+	for _, relPath := range sourceFiles {
+		assertFile(t, fileMap, filepath.FromSlash(relPath), types.ClassSource, "")
+	}
+}

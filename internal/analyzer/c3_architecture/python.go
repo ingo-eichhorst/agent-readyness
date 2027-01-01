@@ -27,19 +27,7 @@ import (
 
 // isTestFileByPath checks if a file path indicates a test file.
 func isTestFileByPath(path string) bool {
-	base := strings.ToLower(path)
-	parts := strings.Split(base, string(os.PathSeparator))
-	if len(parts) > 0 {
-		base = parts[len(parts)-1]
-	}
-	slashParts := strings.Split(base, "/")
-	if len(slashParts) > 0 {
-		base = slashParts[len(slashParts)-1]
-	}
-
-	return strings.HasPrefix(base, "test_") ||
-		strings.HasSuffix(base, "_test.py") ||
-		base == "conftest.py"
+	return shared.IsTestFileByPath(path)
 }
 
 // pyBuildImportGraph builds an import graph from Python files.

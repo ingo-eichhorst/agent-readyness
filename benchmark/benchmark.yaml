@@ -175,7 +175,7 @@ repos:
     commit: "v8.0.4"
     size: tiny
     expected_quality: low
-    expected_score_range: [6, 7]
+    expected_score_range: [7, 9]
 
   - name: result
     language: python
@@ -300,4 +300,4 @@ repos:
     commit: "816372f4d8ad7321a3f0a28498672a18e8ac38e0" # last commit of the archived repo; the last release is v1.4.2
     size: small
     expected_quality: very_low
-    expected_score_range: [6, 7]
+    expected_score_range: [7, 8]

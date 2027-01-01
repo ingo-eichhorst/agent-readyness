@@ -41,7 +41,9 @@ func TestClassifyPythonFile(t *testing.T) {
 		{"test prefix test_app.py", "test_app.py", types.ClassTest},
 		{"test suffix app_test.py", "app_test.py", types.ClassTest},
 		{"test prefix test_utils.py", "test_utils.py", types.ClassTest},
-		{"conftest is source", "conftest.py", types.ClassSource},
+		{"conftest is test", "conftest.py", types.ClassTest},
+		{"unittest name is test", "tests/tests_app.py", types.ClassTest},
+		{"testing module is source", "src/testing.py", types.ClassSource},
 		{"private module is source", "_client.py", types.ClassSource},
 		{"package init is source", "__init__.py", types.ClassSource},
 		{"package main is source", "__main__.py", types.ClassSource},
@@ -73,7 +75,11 @@ func TestClassifyTypeScriptFile(t *testing.T) {
 		{"underscore prefix is source", "_internal.ts", types.ClassSource},
 		{"Next.js app shell is source", "_app.tsx", types.ClassSource},
 		{"underscore prefix test is test", "_internal.test.ts", types.ClassTest},
+		{"jest directory is test", "src/__tests__/app.ts", types.ClassTest},
+		{"type-definition test is test", "src/index.test-d.ts", types.ClassTest},
+		{"declaration file is source", "src/index.d.ts", types.ClassSource},
 		{"dot prefix", ".config.ts", types.ClassExcluded},
+		{"dot prefix in a directory", "src/.config.ts", types.ClassExcluded},
 	}
 
 	for _, tt := range tests {

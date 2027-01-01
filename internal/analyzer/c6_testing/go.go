@@ -56,11 +56,11 @@ func updateAssertionDensity(metrics *types.C6Metrics) {
 
 // Constants for C6 metrics computation.
 const (
-	toPercentC6            = 100.0
-	lcovDAPrefix           = "DA:"
-	lcovDASkipChars        = 3
-	lcovFieldCount         = 2
-	coberturaToPercent     = 100.0
+	toPercentC6        = 100.0
+	lcovDAPrefix       = "DA:"
+	lcovDASkipChars    = 3
+	lcovFieldCount     = 2
+	coberturaToPercent = 100.0
 )
 
 // C6Analyzer implements the pipeline.Analyzer interface for C6: Testing Infrastructure.
@@ -117,7 +117,7 @@ func (a *C6Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 
 // langTestResult holds intermediate test analysis results for a single language target.
 type langTestResult struct {
-	testFuncs    []types.TestFunctionMetric
+	testFuncs     []types.TestFunctionMetric
 	testFileCount int
 	srcFileCount  int
 	testLOC       int
@@ -155,6 +155,7 @@ func (a *C6Analyzer) analyzeTarget(target *types.AnalysisTarget, metrics *types.
 		isolation := tsAnalyzeIsolation(parsed, testFuncs)
 		r := langTestResult{testFuncs, testFileCount, srcFileCount, testLOC, srcLOC, isolation}
 		mergeTestResults(metrics, r)
+		metrics.TypeDefinitionTestFileCount += tsCountTypeDefinitionTests(parsed)
 	}
 
 	a.mergeCoverage(target, metrics)

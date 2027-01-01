@@ -99,8 +99,9 @@ classDiagram
         ---
         Language-specific:
         - Go: *_test.go detection
-        - Python: test_*.py pattern
-        - TypeScript: *.test.ts
+        - Python: test_*.py, *_test.py, tests.py and more
+        - TypeScript: *.test.ts, *.spec.ts, *.test-d.ts and more
+        - Rules for both: internal/testfile
     }
 
     class C7AgentAnalyzer {

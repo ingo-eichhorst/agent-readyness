@@ -89,6 +89,34 @@ func TestBenchmarkReposPins(t *testing.T) {
 	}
 }
 
+// A checkout from an earlier run must not make a bad pin pass.
+func TestBenchmarkReposPinsWithLeftoverCheckout(t *testing.T) {
+	origin, sha := newOrigin(t)
+	for _, commit := range []string{"v9.9.9", "main", "HEAD", sha[:7]} {
+		t.Run(commit, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "some-repo")
+			if err := ensureRepo(dir, origin, sha); err != nil {
+				t.Fatal(err)
+			}
+			if err := ensureRepo(dir, origin, commit); err == nil {
+				t.Errorf("ensureRepo accepted %q", commit)
+			}
+		})
+	}
+}
+
+// A checkout at the pinned commit is kept: the second call has no remote to ask.
+func TestBenchmarkReposKeepsPinnedCheckout(t *testing.T) {
+	origin, sha := newOrigin(t)
+	dir := filepath.Join(t.TempDir(), "some-repo")
+	if err := ensureRepo(dir, origin, sha); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureRepo(dir, filepath.Join(t.TempDir(), "gone"), sha); err != nil {
+		t.Errorf("ensureRepo fetched again: %v", err)
+	}
+}
+
 func TestBenchmarkReposConfig(t *testing.T) {
 	if _, err := loadConfig("benchmark.yaml"); err != nil {
 		t.Errorf("benchmark.yaml: %v", err)
@@ -114,8 +142,8 @@ func TestBenchmarkReposConfig(t *testing.T) {
 	}
 }
 
-// The scan has to hand the reference date to C5: ten years make a repo stale, and
-// the scores follow the reference date and not the day of the run.
+// The scan has to hand the reference date to C5: the same repo is fresh on the day
+// of its commit and stale ten years later, whatever the day of the run is.
 func TestBenchmarkReposReferenceDate(t *testing.T) {
 	dir, _ := newOrigin(t)
 	c5On := func(year int) float64 {
@@ -134,7 +162,9 @@ func TestBenchmarkReposReferenceDate(t *testing.T) {
 	}
 
 	fresh, stale := c5On(2020), c5On(2030)
-	if fresh <= stale {
-		t.Errorf("C5 = %.2f in 2020 and %.2f in 2030, want it to sink", fresh, stale)
+	// Comparing with < is not enough. On the wall clock the second scan is a little
+	// later than the first, so its score is a tiny bit lower.
+	if stale > fresh/2 {
+		t.Errorf("C5 = %.2f in 2020 and %.2f in 2030, want less than half", fresh, stale)
 	}
 }

@@ -266,20 +266,12 @@ func pinnedRef(commit string) string {
 
 // ensureRepo clones or verifies a repo at the given commit using shallow fetch.
 func ensureRepo(dir, url, commit string) error {
-	// Check if already cloned at correct commit
+	// Keep the checkout if its HEAD is the pinned commit
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-		head, err := runGit(dir, "rev-parse", "HEAD")
-		if err == nil && strings.TrimSpace(head) != "" {
-			// Repo exists; check if commit matches (prefix match for short hashes)
-			head = strings.TrimSpace(head)
-			if strings.HasPrefix(head, commit) || strings.HasPrefix(commit, head) {
-				return nil
-			}
-			// Also check by resolving the tag/ref
-			resolved, err := runGit(dir, "rev-list", "-n1", commit)
-			if err == nil && strings.TrimSpace(resolved) == head {
-				return nil
-			}
+		head, headErr := runGit(dir, "rev-parse", "HEAD")
+		pinned, pinErr := runGit(dir, "rev-parse", pinnedRef(commit)+"^{commit}")
+		if headErr == nil && pinErr == nil && head == pinned {
+			return nil
 		}
 	}
 

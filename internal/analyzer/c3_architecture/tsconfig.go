@@ -45,7 +45,7 @@ func (a *tsAliases) any() bool {
 type tsConfigs struct {
 	rootDir string
 	byDir   map[string]*tsConfig // folder relative to the root -> nearest tsconfig.json
-	byFile  map[string]*tsConfig // config file -> its content
+	byFile  map[string]*tsConfig // config file -> its content, nil if there is no such file
 	byPath  map[string]tsAliases // source file relative to the root -> aliases, if its config has references
 }
 
@@ -94,30 +94,34 @@ func (c *tsConfigs) nearest(dir string) *tsConfig {
 	if config, seen := c.byDir[dir]; seen {
 		return config
 	}
-	config, ok := c.load(filepath.Join(c.rootDir, dir, "tsconfig.json"))
-	if parent := path.Dir(dir); !ok && parent != dir {
-		config = c.nearest(parent)
+	config := c.load(filepath.Join(c.rootDir, dir, "tsconfig.json"))
+	if config == nil {
+		config = &tsConfig{}
+		if parent := path.Dir(dir); parent != dir {
+			config = c.nearest(parent)
+		}
 	}
 	c.byDir[dir] = config
 	return config
 }
 
-// load reads a config file and everything it extends. ok is false if there is no such
+// load reads a config file and everything it extends. It returns nil if there is no such
 // file. A file that cannot be parsed still counts as the config of its folder.
-func (c *tsConfigs) load(file string) (loaded *tsConfig, ok bool) {
+func (c *tsConfigs) load(file string) *tsConfig {
 	if loaded, seen := c.byFile[file]; seen {
-		return loaded, true
+		return loaded
 	}
 	// Only regular files: opening a symlink to a pipe or device could block forever.
 	info, err := os.Stat(file)
 	if err != nil || !info.Mode().IsRegular() {
-		return &tsConfig{}, false
+		c.byFile[file] = nil
+		return nil
 	}
 	c.byFile[file] = &tsConfig{} // ends the recursion if configs extend each other
 
 	data, err := readLimited(file, maxTSConfigBytes)
 	if err != nil {
-		return c.byFile[file], true
+		return c.byFile[file]
 	}
 	var config struct {
 		Extends         stringOrList `json:"extends"`
@@ -128,13 +132,13 @@ func (c *tsConfigs) load(file string) (loaded *tsConfig, ok bool) {
 	}
 	data = jsonWithoutComments(data)
 	if err := json.Unmarshal(data, &config); err != nil {
-		return c.byFile[file], true
+		return c.byFile[file]
 	}
 
 	dir := filepath.Dir(file)
-	loaded = &tsConfig{}
+	loaded := &tsConfig{}
 	for _, reference := range config.Extends {
-		if base, ok := c.loadExtended(dir, reference); ok {
+		if base := c.loadExtended(dir, reference); base != nil {
 			loaded.aliases.override(base.aliases)
 			loaded.files.override(base.files)
 		}
@@ -147,7 +151,7 @@ func (c *tsConfigs) load(file string) (loaded *tsConfig, ok bool) {
 	loaded.readProject(dir, data)
 
 	c.byFile[file] = loaded
-	return loaded, true
+	return loaded
 }
 
 // override applies the settings of a config that comes later. TypeScript replaces
@@ -162,15 +166,16 @@ func (a *tsAliases) override(later tsAliases) {
 }
 
 // loadExtended reads the config that an extends entry names. Like TypeScript, it tries
-// the name as it is before it adds ".json". Packages are not looked up.
-func (c *tsConfigs) loadExtended(dir, reference string) (base *tsConfig, ok bool) {
+// the name as it is before it adds ".json". Packages are not looked up. It returns nil
+// if there is no such config.
+func (c *tsConfigs) loadExtended(dir, reference string) *tsConfig {
 	isPath := strings.HasPrefix(reference, "./") || strings.HasPrefix(reference, "../") || filepath.IsAbs(reference)
 	if !isPath {
-		return nil, false
+		return nil
 	}
 	file := resolveFrom(dir, reference)
-	if base, ok := c.load(file); ok || strings.HasSuffix(file, ".json") {
-		return base, ok
+	if base := c.load(file); base != nil || strings.HasSuffix(file, ".json") {
+		return base
 	}
 	return c.load(file + ".json")
 }

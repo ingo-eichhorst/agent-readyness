@@ -45,14 +45,13 @@ func isTestFileByPath(path string) bool {
 // - "from X import *" creates dependencies even without explicit names listed
 //
 // Absolute imports are looked up from the scanned root, and from the src folders that
-// Python has on its path when the project is installed (see pySourceRoots).
+// Python has on its path when the project is installed (see pySourceLayout).
 //
 // Python's import system technically supports cycles via deferred imports, but
 // they still indicate poor architecture that confuses agents trying to understand
 // module boundaries and dependency flow.
 func pyBuildImportGraph(files []*parser.ParsedTreeSitterFile) *shared.ImportGraph {
-	extractor := pyImportExtractor{sourceRoots: pySourceRoots(files)}
-	return buildImportGraph(files, pyImportKinds, extractor)
+	return buildImportGraph(files, pyImportKinds, pyImportExtractor{newPySourceLayout(files)})
 }
 
 // pyImportKinds are the syntax nodes that import something.
@@ -60,7 +59,7 @@ var pyImportKinds = []string{"import_statement", "import_from_statement"}
 
 // pyImportExtractor implements importExtractor for Python source files.
 type pyImportExtractor struct {
-	sourceRoots []string // folders named src that hold top-level modules, the deepest first
+	layout *pySourceLayout
 }
 
 // fileToModule converts a Python file rel path to its dotted module name.
@@ -88,7 +87,7 @@ func (e pyImportExtractor) extractImports(node *tree_sitter.Node, content []byte
 func (e pyImportExtractor) extractImportStatement(node *tree_sitter.Node, content []byte, fromFile string, known moduleFiles) []string {
 	var targets []string
 	for _, modName := range pyImportedModules(node, content) {
-		for _, prefix := range e.searchPath(fromFile, modName, known) {
+		for _, prefix := range e.layout.searchPath(fromFile, modName) {
 			if found := pyKnownModule(prefix+modName, known); found != nil {
 				targets = append(targets, found...)
 				break
@@ -112,7 +111,7 @@ func (e pyImportExtractor) extractImportFromStatement(node *tree_sitter.Node, co
 		}
 		modName = resolved
 	} else {
-		prefixes = e.searchPath(fromFile, modName, known)
+		prefixes = e.layout.searchPath(fromFile, modName)
 	}
 
 	names := make(map[string]bool)

@@ -334,6 +334,23 @@ func TestPyBuildImportGraph_Resolution(t *testing.T) {
 			map[string][]string{"docs/run.py": {"src/util.py"}},
 		},
 		{
+			"src: a module in a folder closer to the file comes first",
+			project{
+				"src/util.py": "", "src/train/main.py": "from util import f\n", "src/train/util.py": "", // a script in src
+				"src/part/x.py": "", "scripts/run.py": "from part.x import f\n", "scripts/part/x.py": "", // no __init__.py
+				"app/handlers/h.py": "import util\n", "app/util.py": "",
+			},
+			map[string][]string{},
+		},
+		{
+			"src: a module in the package of the file, or in a folder of the same name, does not come first",
+			project{
+				"src/pkg/__init__.py": "", "src/pkg/pkg.py": "", "src/pkg/a.py": "from pkg.b import f\n", "src/pkg/b.py": "",
+				"tests/pkg/helpers.py": "from pkg.b import f\n",
+			},
+			map[string][]string{"src/pkg/a.py": {"src/pkg/b.py"}, "tests/pkg/helpers.py": {"src/pkg/b.py"}},
+		},
+		{
 			"src: projects in one repository do not see each other's",
 			project{
 				"one/src/pkg/a.py": "from pkg.b import f\n", "one/src/pkg/b.py": "", "two/src/pkg/b.py": "",
@@ -358,6 +375,14 @@ func TestPyBuildImportGraph_Resolution(t *testing.T) {
 				"main.py": "import src.a\n",
 			},
 			map[string][]string{"main.py": {"src/a.py"}},
+		},
+		{
+			"src that is an imported name is a package itself",
+			project{
+				"one/a.py": "from . import src\n", "one/src/a.py": "import yaml\n", "one/src/yaml.py": "",
+				"two/src/a.py": "import yaml\n", "two/src/yaml.py": "", "main.py": "from two import src\n",
+			},
+			map[string][]string{},
 		},
 		{
 			"src with relative imports in its own files is a package itself",
@@ -412,7 +437,10 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 		},
 		{
 			"calls with a path that is put together, and of other functions",
-			project{"a.ts": "import('./' + b)\nimport(`./${b}`)\nload('./b')\nimport(b)\nimport.meta.glob('./b')\n", "b.ts": "", "index.ts": ""},
+			project{
+				"a.ts": "import('./' + b)\nimport(`./${b}`)\nload('./b')\nimport(b)\nimport(b, './b')\nimport.meta.glob('./b')\n",
+				"b.ts": "", "index.ts": "",
+			},
 			map[string][]string{},
 		},
 		{
@@ -423,6 +451,14 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				"four/index.d.ts": "", "five.d.ts": "", "five.ts": "", "six.css.d.ts": "", "six.ts": "",
 			},
 			map[string][]string{"a.ts": {"one.ts", "two.tsx", "three.d.ts", "four/index.d.ts", "five.d.ts", "six.css.d.ts"}},
+		},
+		{
+			"an ending is part of the name unless it stands for the compiled file",
+			project{
+				"a.ts":   "import './one.js'\nimport './two.d'\nimport './three.js'\nimport './four/'\nimport './five.d'\n",
+				"one.ts": "", "one.js.ts": "", "two.ts": "", "three/index.d.ts": "", "four.d.ts": "", "five.d/index.ts": "",
+			},
+			map[string][]string{"a.ts": {"one.ts", "five.d/index.ts"}},
 		},
 		{
 			"comments, trailing commas and slashes inside strings",

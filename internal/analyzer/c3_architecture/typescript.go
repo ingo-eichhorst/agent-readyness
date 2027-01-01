@@ -82,12 +82,8 @@ func (e tsImportExtractor) extractImports(node *tree_sitter.Node, content []byte
 	}
 
 	for _, candidate := range candidates {
-		isFolder := tsNamesFolder(importPath)
-		if candidate == "." { // the scanned root itself, so its index file
-			candidate, isFolder = "index", false
-		}
-		if files := known[tsNormalizePath(candidate)]; len(files) > 0 {
-			return []string{tsChooseFile(files, candidate, isFolder)}
+		if file := tsFindFile(candidate, tsNamesFolder(importPath), known); file != "" {
+			return []string{file}
 		}
 	}
 	return nil
@@ -100,29 +96,30 @@ func tsNamesFolder(importPath string) bool {
 	return last == "" || last == "." || last == ".."
 }
 
-// tsChooseFile returns the one of several files with the same normalized path that an
-// import means. Like TypeScript it prefers lib.ts to lib.tsx, both to lib.d.ts, and all
-// of them to lib/index.ts, unless the import names the folder or its index file. An
-// import of lib.jsx means lib.tsx first, and one of lib.d means lib.d.ts.
-func tsChooseFile(files []string, candidate string, isFolder bool) string {
-	stem := candidate
-	for _, ext := range tsExtensions {
-		stem = strings.TrimSuffix(stem, ext)
-	}
-	names := []string{stem + "/index.ts", stem + "/index.tsx", stem + "/index.d.ts"}
+// tsFindFile returns the file that a path from an import means, or "". Like TypeScript it
+// prefers lib.ts to lib.tsx, both to lib.d.ts, and all of them to lib/index.ts, unless
+// the import names the folder. An import of lib.js means the file lib.ts that it is
+// compiled from, and one of lib.jsx means lib.tsx first.
+func tsFindFile(candidate string, isFolder bool, known moduleFiles) string {
+	var names []string
 	if !isFolder {
-		first, second := stem+".ts", stem+".tsx"
-		if strings.HasSuffix(candidate, ".jsx") {
-			first, second = second, first
+		names = append(names, candidate)
+		if stem, isJS := strings.CutSuffix(candidate, ".js"); isJS {
+			names = append(names, stem+".ts", stem+".tsx", stem+".d.ts")
+		} else if stem, isJSX := strings.CutSuffix(candidate, ".jsx"); isJSX {
+			names = append(names, stem+".tsx", stem+".ts", stem+".d.ts")
 		}
-		names = append([]string{candidate, candidate + ".ts", first, second, stem + ".d.ts"}, names...)
+		names = append(names, candidate+".ts", candidate+".tsx", candidate+".d.ts")
+	}
+	for _, index := range []string{"index.ts", "index.tsx", "index.d.ts"} {
+		names = append(names, path.Join(candidate, index))
 	}
 	for _, name := range names {
-		if slices.Contains(files, name) {
+		if slices.Contains(known[tsNormalizePath(name)], name) {
 			return name
 		}
 	}
-	return files[0]
+	return ""
 }
 
 // tsExtractModulePath extracts the module path from an import, a re-export
@@ -152,25 +149,25 @@ func tsExtractCallPath(node *tree_sitter.Node, content []byte) string {
 	if args == nil {
 		return ""
 	}
-	for i := uint(0); i < args.ChildCount(); i++ {
-		child := args.Child(i)
-		if child == nil {
+	for i := uint(0); i < args.NamedChildCount(); i++ {
+		child := args.NamedChild(i)
+		if child == nil || child.Kind() == "comment" { // as in import(/* webpackChunkName: "b" */ "./b")
 			continue
 		}
 		text := shared.NodeText(child, content)
 		if child.Kind() == "string" || (child.Kind() == "template_string" && !strings.Contains(text, "${")) {
 			return tsStripQuotes(text)
 		}
+		return "" // only the first argument is the path
 	}
 	return ""
 }
 
-// tsExtensions are the endings that an import may leave out, in the order in which they
-// are removed: lib.d.ts loses ".ts" first and ".d" after it.
-var tsExtensions = []string{".ts", ".tsx", ".js", ".jsx", ".d"}
+// tsExtensions are the endings that an import may leave out.
+var tsExtensions = []string{".ts", ".tsx", ".js", ".jsx"}
 
 // tsNormalizePath normalizes a TypeScript file path for import graph matching.
-// Strips .ts/.tsx/.js/.d.ts extensions and normalizes separators.
+// Strips .ts/.tsx/.js extensions and normalizes separators.
 func tsNormalizePath(p string) string {
 	p = strings.ReplaceAll(p, string(os.PathSeparator), "/")
 	for _, ext := range tsExtensions {

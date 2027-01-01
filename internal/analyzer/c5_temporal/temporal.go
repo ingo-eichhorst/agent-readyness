@@ -37,11 +37,28 @@ const (
 // C5Analyzer implements the pipeline.Analyzer interface for C5: Temporal Dynamics.
 // It parses git log output and computes churn rate, temporal coupling,
 // author fragmentation, commit stability, and hotspot concentration.
-type C5Analyzer struct{}
+type C5Analyzer struct {
+	now           func() time.Time // wall clock, replaced in tests
+	referenceDate time.Time        // stands in for today's date when set
+}
 
 // NewC5Analyzer creates a C5Analyzer. No dependencies needed -- git-based analysis.
 func NewC5Analyzer() *C5Analyzer {
-	return &C5Analyzer{}
+	return &C5Analyzer{now: time.Now}
+}
+
+// SetReferenceDate makes staleness count up to date instead of today, so that a
+// pinned commit scores the same on every day. The zero time means today.
+func (a *C5Analyzer) SetReferenceDate(date time.Time) {
+	a.referenceDate = date
+}
+
+// today returns the reference date if there is one, and the wall clock if not.
+func (a *C5Analyzer) today() time.Time {
+	if !a.referenceDate.IsZero() {
+		return a.referenceDate
+	}
+	return a.now()
 }
 
 // Name returns the analyzer display name.
@@ -65,7 +82,7 @@ func (a *C5Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 		}, nil
 	}
 
-	metrics, err := analyzeGitHistory(rootDir, defaultAnalysisMonths)
+	metrics, err := analyzeGitHistory(rootDir, defaultAnalysisMonths, a.today())
 	if err != nil {
 		return nil, err
 	}
@@ -93,19 +110,19 @@ type fileChange struct {
 }
 
 // headCommitTime returns the timestamp of the HEAD commit in rootDir.
-// Falls back to time.Now() if git log fails (e.g., empty repo).
-func headCommitTime(rootDir string) time.Time {
+// Falls back to today if git log fails (e.g., empty repo).
+func headCommitTime(rootDir string, today time.Time) time.Time {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "log", "-1", "--format=%at")
 	cmd.Dir = rootDir
 	out, err := cmd.Output()
 	if err != nil {
-		return time.Now()
+		return today
 	}
 	ts, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
 	if err != nil {
-		return time.Now()
+		return today
 	}
 	return time.Unix(ts, 0)
 }
@@ -257,8 +274,9 @@ func resolveRenamePath(path string) string {
 }
 
 // analyzeGitHistory parses git log and computes all C5 metrics.
-func analyzeGitHistory(rootDir string, months int) (*types.C5Metrics, error) {
-	ref := headCommitTime(rootDir)
+// today only affects staleness; every other metric is relative to the HEAD commit.
+func analyzeGitHistory(rootDir string, months int, today time.Time) (*types.C5Metrics, error) {
+	ref := headCommitTime(rootDir, today)
 	commits, err := runGitLog(rootDir, months, ref)
 	if err != nil {
 		return nil, err
@@ -277,9 +295,9 @@ func analyzeGitHistory(rootDir string, months int) (*types.C5Metrics, error) {
 	// Build TopHotspots (up to 10) with full detail
 	topHotspots := buildTopHotspots(commits, topHotspotsLimit)
 
-	// Compute staleness from wall-clock time vs HEAD commit time.
+	// Compute staleness from today's date vs HEAD commit time.
 	// This detects abandoned repos whose HEAD-relative window looks active.
-	stalenessMonths := time.Since(ref).Hours() / (24 * float64(approxDaysPerMonth))
+	stalenessMonths := today.Sub(ref).Hours() / (24 * float64(approxDaysPerMonth))
 	if stalenessMonths < 0 {
 		stalenessMonths = 0
 	}

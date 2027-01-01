@@ -3,11 +3,13 @@ package c5
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -297,7 +299,9 @@ func analyzeGitHistory(rootDir string, months int, today time.Time) (*types.C5Me
 
 	// Compute staleness from today's date vs HEAD commit time.
 	// This detects abandoned repos whose HEAD-relative window looks active.
-	stalenessMonths := today.Sub(ref).Hours() / (24 * float64(approxDaysPerMonth))
+	// Today starts at midnight UTC: with the time of day in it, the C5 score of a
+	// stale repo would differ between two scans on the same day.
+	stalenessMonths := today.UTC().Truncate(24*time.Hour).Sub(ref).Hours() / (24 * float64(approxDaysPerMonth))
 	if stalenessMonths < 0 {
 		stalenessMonths = 0
 	}
@@ -417,7 +421,21 @@ func analyzeCouplingStrength(fileCommitCount map[string]int, pairCount map[[2]st
 		}
 	}
 
+	sortCoupledPairs(coupled)
 	return coupled, totalPairs, coupledPairs
+}
+
+// sortCoupledPairs puts the strongest pairs first, because the reports show only the
+// first few. Pairs of the same strength come by shared commits, then by file name.
+func sortCoupledPairs(pairs []types.CoupledPair) {
+	slices.SortFunc(pairs, func(a, b types.CoupledPair) int {
+		return cmp.Or(
+			cmp.Compare(b.Coupling, a.Coupling),
+			cmp.Compare(b.SharedCommits, a.SharedCommits),
+			cmp.Compare(a.FileA, b.FileA),
+			cmp.Compare(a.FileB, b.FileB),
+		)
+	})
 }
 
 func calculateCouplingPercentage(totalPairs int, coupledPairs int) float64 {
@@ -507,7 +525,9 @@ func calcHotspotConcentration(commits []commitInfo) (float64, []types.FileChurn)
 		sorted = append(sorted, fc{path, changes})
 		totalChanges += changes
 	}
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].changes > sorted[j].changes })
+	slices.SortFunc(sorted, func(a, b fc) int {
+		return cmp.Or(cmp.Compare(b.changes, a.changes), cmp.Compare(a.path, b.path))
+	})
 
 	top10Pct := len(sorted) / hotspotTopPercentDivisor
 	if top10Pct < 1 {
@@ -556,7 +576,9 @@ func buildTopHotspots(commits []commitInfo, limit int) []types.FileChurn {
 	for path, s := range stats {
 		all = append(all, ranked{path, s})
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].stats.totalChanges > all[j].stats.totalChanges })
+	slices.SortFunc(all, func(a, b ranked) int {
+		return cmp.Or(cmp.Compare(b.stats.totalChanges, a.stats.totalChanges), cmp.Compare(a.path, b.path))
+	})
 
 	if len(all) > limit {
 		all = all[:limit]

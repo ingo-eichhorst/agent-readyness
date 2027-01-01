@@ -3,6 +3,8 @@ package output
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 
 	"github.com/fatih/color"
 
@@ -59,7 +61,8 @@ func renderC2(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 	if verbose && len(m.PerLanguage) > 0 {
 		fmt.Fprintln(w)
 		bold.Fprintln(w, "  Per-language C2 breakdown:")
-		for lang, lm := range m.PerLanguage {
+		for _, lang := range slices.Sorted(maps.Keys(m.PerLanguage)) {
+			lm := m.PerLanguage[lang]
 			strict := "off"
 			if lm.TypeStrictness >= 1 {
 				strict = "on"

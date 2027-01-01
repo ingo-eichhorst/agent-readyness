@@ -1,13 +1,15 @@
 package scoring
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
 // buildTopNEvidence is a generic helper that copies items, optionally sorts them,
 // caps to evidenceTopN, and builds a []types.EvidenceItem slice.
+// Items that less does not tell apart come by path, then by line, then in the order given.
 func buildTopNEvidence[T any](
 	items []T,
 	less func(a, b T) bool, // nil = skip sort
@@ -21,19 +23,26 @@ func buildTopNEvidence[T any](
 	}
 	working := make([]T, len(items))
 	copy(working, items)
+	if getLine == nil {
+		getLine = func(T) int { return 0 }
+	}
 	if less != nil {
-		sort.Slice(working, func(i, j int) bool { return less(working[i], working[j]) })
+		slices.SortStableFunc(working, func(a, b T) int {
+			if less(a, b) {
+				return -1
+			}
+			if less(b, a) {
+				return 1
+			}
+			return cmp.Or(cmp.Compare(getPath(a), getPath(b)), cmp.Compare(getLine(a), getLine(b)))
+		})
 	}
 	limit := min(evidenceTopN, len(working))
 	result := make([]types.EvidenceItem, limit)
 	for i := 0; i < limit; i++ {
-		line := 0
-		if getLine != nil {
-			line = getLine(working[i])
-		}
 		result[i] = types.EvidenceItem{
 			FilePath:    getPath(working[i]),
-			Line:        line,
+			Line:        getLine(working[i]),
 			Value:       getValue(working[i]),
 			Description: getDesc(working[i]),
 		}

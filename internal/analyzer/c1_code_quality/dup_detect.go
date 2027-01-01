@@ -62,7 +62,7 @@ type langDupConfig struct {
 // Language-specific behavior is controlled by cfg.
 func treeAnalyzeDuplication(files []*parser.ParsedTreeSitterFile, cfg langDupConfig) ([]types.DuplicateBlock, float64) {
 	sequences, totalLines := treeCollectAllDupSequences(files, cfg)
-	groups := treeGroupSequencesByHash(sequences)
+	groups := groupByHash(sequences, func(s dupSeq) uint64 { return s.hash })
 	blocks, duplicatedLines := treeFindDuplicateBlocks(groups)
 	rate := treeCalculateDuplicationRate(duplicatedLines, totalLines)
 	return blocks, rate
@@ -80,17 +80,26 @@ func treeCollectAllDupSequences(files []*parser.ParsedTreeSitterFile, cfg langDu
 	return sequences, totalLines
 }
 
-// groupSequencesByHash groups sequences by their hash value.
-func treeGroupSequencesByHash(sequences []dupSeq) map[uint64][]dupSeq {
-	groups := make(map[uint64][]dupSeq)
+// groupByHash puts sequences with the same hash into one group. Groups come in the
+// order of their first sequence, so that the blocks found in them keep the order of
+// the source in every run. Shared by the Go, Python and TypeScript analyzers.
+func groupByHash[T any](sequences []T, hashOf func(T) uint64) [][]T {
+	position := make(map[uint64]int)
+	var groups [][]T
 	for _, seq := range sequences {
-		groups[seq.hash] = append(groups[seq.hash], seq)
+		i, seen := position[hashOf(seq)]
+		if !seen {
+			i = len(groups)
+			position[hashOf(seq)] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], seq)
 	}
 	return groups
 }
 
 // findDuplicateBlocks finds duplicate blocks from grouped sequences.
-func treeFindDuplicateBlocks(groups map[uint64][]dupSeq) ([]types.DuplicateBlock, map[string]map[int]bool) {
+func treeFindDuplicateBlocks(groups [][]dupSeq) ([]types.DuplicateBlock, map[string]map[int]bool) {
 	var blocks []types.DuplicateBlock
 	duplicatedLines := make(map[string]map[int]bool)
 	for _, group := range groups {
@@ -299,4 +308,3 @@ func treeAnalyzeFileSizes(files []*parser.ParsedTreeSitterFile) (types.MetricSum
 		MaxEntity: maxEntity,
 	}, sizes
 }
-

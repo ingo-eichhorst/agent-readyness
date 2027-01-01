@@ -455,7 +455,7 @@ type stmtSeq struct {
 // analyzeDuplication detects duplicate code blocks using AST statement-sequence hashing.
 func analyzeDuplication(pkgs []*parser.ParsedPackage) ([]types.DuplicateBlock, float64) {
 	sequences, totalLines := collectStatementSequences(pkgs)
-	groups := groupSequencesByHash(sequences)
+	groups := groupByHash(sequences, func(s stmtSeq) uint64 { return s.hash })
 	blocks, duplicatedLines := findDuplicatePairs(groups)
 	rate := computeDuplicationRate(duplicatedLines, totalLines)
 	return blocks, rate
@@ -507,17 +507,8 @@ func collectBlockWindows(pkg *parser.ParsedPackage, block *ast.BlockStmt, sequen
 	return sequences
 }
 
-// groupSequencesByHash groups statement sequences by their hash value.
-func groupSequencesByHash(sequences []stmtSeq) map[uint64][]stmtSeq {
-	groups := make(map[uint64][]stmtSeq)
-	for _, seq := range sequences {
-		groups[seq.hash] = append(groups[seq.hash], seq)
-	}
-	return groups
-}
-
 // findDuplicatePairs finds non-overlapping duplicate pairs and tracks duplicated lines.
-func findDuplicatePairs(groups map[uint64][]stmtSeq) ([]types.DuplicateBlock, map[string]map[int]bool) {
+func findDuplicatePairs(groups [][]stmtSeq) ([]types.DuplicateBlock, map[string]map[int]bool) {
 	var blocks []types.DuplicateBlock
 	duplicatedLines := make(map[string]map[int]bool)
 

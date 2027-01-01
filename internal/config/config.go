@@ -3,8 +3,10 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 
@@ -13,9 +15,9 @@ import (
 
 // ProjectConfig represents the .arsrc.yml configuration file.
 type ProjectConfig struct {
-	Version   int               `yaml:"version"`
-	Scoring   scoringOverrides  `yaml:"scoring"`
-	Languages []string          `yaml:"languages"`
+	Version   int                        `yaml:"version"`
+	Scoring   scoringOverrides           `yaml:"scoring"`
+	Languages []string                   `yaml:"languages"`
 	Metrics   map[string]metricOverrides `yaml:"metrics"`
 }
 
@@ -78,9 +80,9 @@ func (c *ProjectConfig) Validate() error {
 		return fmt.Errorf("unsupported config version %d (expected 1)", c.Version)
 	}
 
-	// Validate weights are non-negative
-	for name, weight := range c.Scoring.Weights {
-		if weight < 0 {
+	// Validate weights are non-negative; with several bad ones, name the same one every time
+	for _, name := range slices.Sorted(maps.Keys(c.Scoring.Weights)) {
+		if weight := c.Scoring.Weights[name]; weight < 0 {
 			return fmt.Errorf("weight for %q must be >= 0, got %f", name, weight)
 		}
 	}

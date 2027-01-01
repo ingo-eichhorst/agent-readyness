@@ -26,7 +26,10 @@ func TestEvidence_TiesComeByFileThenLine(t *testing.T) {
 			blocks = append(blocks, types.DuplicateBlock{FileA: name, StartA: line, LineCount: 6})
 		}
 	}
-	hotspots := []types.FileChurn{{Path: "c", AuthorCount: 1}, {Path: "a", AuthorCount: 1}, {Path: "b", AuthorCount: 2}}
+	hotspots := []types.FileChurn{
+		{Path: "c", AuthorCount: 1}, {Path: "a", AuthorCount: 1}, {Path: "b", AuthorCount: 2},
+		{Path: "z", AuthorCount: 1, TotalChanges: 9},
+	}
 
 	byLine := []string{"f0:1", "f0:2", "f0:3", "f0:4", "f0:5"}
 	byName := []string{"f0:0", "f0/sub:0", "f1:0", "f1/sub:0", "f2:0"}
@@ -37,7 +40,7 @@ func TestEvidence_TiesComeByFileThenLine(t *testing.T) {
 		"afferent_coupling_avg": byName,
 		"efferent_coupling_avg": byName,
 		"assertion_density_avg": byLine,
-		"author_fragmentation":  {"b:0", "a:0", "c:0"},
+		"author_fragmentation":  {"b:0", "z:0", "a:0", "c:0"},
 	}
 
 	for range 20 {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/agent"
 	"github.com/ingo-eichhorst/agent-readyness/internal/config"
 	"github.com/ingo-eichhorst/agent-readyness/internal/pipeline"
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
@@ -35,7 +36,7 @@ No --lang flag needed.
 
 LLM features (C4 documentation analysis and C7 agent evaluation) are auto-enabled when
 Claude CLI is detected. Use --no-llm to disable all LLM features.`,
-	Args:  cobra.ExactArgs(1),
+	Args:         cobra.ExactArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir, err := filepath.Abs(args[0])
@@ -92,20 +93,10 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 		p.SetStatusWriter(status)
 
 		// Show CLI status and handle LLM feature enablement
-		cliStatus := p.GetCLIStatus()
-		if cliStatus.Available {
-			if noLLM {
-				p.DisableLLM()
-				fmt.Fprintf(status, "LLM features disabled (--no-llm flag)\n")
-			} else {
-				fmt.Fprintf(status, "Claude CLI detected (%s) - LLM features enabled\n", cliStatus.Version)
-			}
-		} else {
-			fmt.Fprintf(status, "Claude CLI not found - LLM features disabled\n")
-			if verbose {
-				fmt.Fprintf(status, "  %s\n", cliStatus.InstallHint)
-			}
+		if noLLM {
+			p.DisableLLM()
 		}
+		fmt.Fprint(status, llmStatusText(noLLM, p.GetCLIStatus(), verbose))
 
 		// Configure debug output
 		if debug {
@@ -146,6 +137,22 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 	},
 }
 
+// llmStatusText says whether LLM features are on. With --no-llm it does not mention
+// the Claude CLI: a CLI that is slow to answer counts as not found, so the text would
+// differ between two scans.
+func llmStatusText(noLLM bool, cli agent.CLIStatus, verbose bool) string {
+	switch {
+	case noLLM:
+		return "LLM features disabled (--no-llm flag)\n"
+	case cli.Available:
+		return fmt.Sprintf("Claude CLI detected (%s) - LLM features enabled\n", cli.Version)
+	case verbose:
+		return fmt.Sprintf("Claude CLI not found - LLM features disabled\n  %s\n", cli.InstallHint)
+	default:
+		return "Claude CLI not found - LLM features disabled\n"
+	}
+}
+
 func init() {
 	scanCmd.Flags().StringVar(&configPath, "config", "", "path to .arsrc.yml project config file")
 	scanCmd.Flags().Float64Var(&threshold, "threshold", 0, "minimum composite score (exit code 2 if below)")
@@ -174,12 +181,12 @@ func validateProject(dir string) error {
 
 	// Check for any recognized project indicator
 	indicators := []string{
-		"go.mod",            // Go
-		"pyproject.toml",    // Python
-		"setup.py",          // Python
-		"requirements.txt",  // Python
-		"tsconfig.json",     // TypeScript
-		"package.json",      // JavaScript/TypeScript
+		"go.mod",           // Go
+		"pyproject.toml",   // Python
+		"setup.py",         // Python
+		"requirements.txt", // Python
+		"tsconfig.json",    // TypeScript
+		"package.json",     // JavaScript/TypeScript
 	}
 
 	for _, f := range indicators {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +92,8 @@ func appendComment(t *testing.T, dir, text string) {
 	}
 }
 
-// gitAt runs git in dir as if it were the given day of January 2020.
+// gitAt runs git in dir as if it were the given day of January 2020. It drops GIT_DIR
+// and the like, which a git hook sets and which would lead to another repository.
 func gitAt(t *testing.T, dir string, day int, args ...string) {
 	t.Helper()
 	date := time.Date(2020, 1, day, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
@@ -99,7 +101,10 @@ func gitAt(t *testing.T, dir string, day int, args ...string) {
 		"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
 	}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+	env := slices.DeleteFunc(os.Environ(), func(variable string) bool {
+		return strings.HasPrefix(variable, "GIT_")
+	})
+	cmd.Env = append(env, "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}

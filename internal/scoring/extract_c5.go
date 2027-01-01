@@ -50,12 +50,12 @@ func extractC5(ar *types.AnalysisResult) (map[string]float64, map[string]bool, m
 // c5StalenessBreakpoints maps repo staleness (months) to a score multiplier (0.0–1.0).
 // Progressive penalty: no penalty under 18 months, then smooth degradation.
 var c5StalenessBreakpoints = []Breakpoint{
-	{Value: 0, Score: 1.0},   // just committed
-	{Value: 18, Score: 1.0},  // threshold: no penalty
-	{Value: 24, Score: 0.95}, // ~2 years: very mild
-	{Value: 36, Score: 0.75}, // 3 years: noticeable
-	{Value: 60, Score: 0.50}, // 5 years: significant
-	{Value: 72, Score: 0.35}, // 6 years: heavy
+	{Value: 0, Score: 1.0},    // just committed
+	{Value: 18, Score: 1.0},   // threshold: no penalty
+	{Value: 24, Score: 0.95},  // ~2 years: very mild
+	{Value: 36, Score: 0.75},  // 3 years: noticeable
+	{Value: 60, Score: 0.50},  // 5 years: significant
+	{Value: 72, Score: 0.35},  // 6 years: heavy
 	{Value: 120, Score: 0.10}, // 10+ years: near-zero
 }
 
@@ -107,11 +107,16 @@ func c5TemporalCouplingEvidence(evidence map[string][]types.EvidenceItem, m *typ
 	)
 }
 
-// c5AuthorFragmentationEvidence collects top hotspots by author count.
+// c5AuthorFragmentationEvidence collects top hotspots by author count, then by total changes.
 func c5AuthorFragmentationEvidence(evidence map[string][]types.EvidenceItem, m *types.C5Metrics) {
 	evidence["author_fragmentation"] = buildTopNEvidence(
 		m.TopHotspots,
-		func(a, b types.FileChurn) bool { return a.AuthorCount > b.AuthorCount },
+		func(a, b types.FileChurn) bool {
+			if a.AuthorCount != b.AuthorCount {
+				return a.AuthorCount > b.AuthorCount
+			}
+			return a.TotalChanges > b.TotalChanges
+		},
 		func(h types.FileChurn) float64 { return float64(h.AuthorCount) },
 		func(h types.FileChurn) string { return h.Path },
 		nil,

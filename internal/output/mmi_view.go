@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -250,18 +250,12 @@ func viewMMIEvidence(items []types.EvidenceItem) []mmiEvidenceView {
 	return views
 }
 
-// printableText replaces everything that is not a visible character or a space. In a
-// terminal such a character could move the cursor, hide text or fake a line. In both
-// reports it could turn the direction of the text around. Several spaces become one,
-// because they could push the rest to the start of the next line, and a long text is cut.
+// printableText replaces everything that is not a visible character or a space, see
+// package termtext. In both reports it could turn the direction of the text around.
+// Several spaces become one, because they could push the rest to the start of the next
+// line, and a long text is cut.
 func printableText(text string) string {
-	visible := strings.Map(func(char rune) rune {
-		if unicode.IsPrint(char) {
-			return char
-		}
-		return unicode.ReplacementChar
-	}, text)
-	visible = strings.Join(strings.Fields(visible), " ")
+	visible := strings.Join(strings.Fields(termtext.Name(text)), " ")
 	if chars := []rune(visible); len(chars) > mmiTextLimit {
 		return string(chars[:mmiTextLimit]) + "..."
 	}

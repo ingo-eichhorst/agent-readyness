@@ -11,6 +11,7 @@ import (
 	"github.com/ingo-eichhorst/agent-readyness/internal/config"
 	"github.com/ingo-eichhorst/agent-readyness/internal/pipeline"
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 )
 
 var (
@@ -133,7 +134,7 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 
 		// Show HTML output path if generated
 		if outputHTML != "" {
-			fmt.Fprintf(status, "\nHTML report generated: %s\n", outputHTML)
+			fmt.Fprintf(status, "\nHTML report generated: %s\n", termtext.Name(outputHTML))
 		}
 
 		return nil
@@ -171,15 +172,16 @@ func init() {
 
 // validateProject checks that dir exists, is a directory, and contains recognized source files.
 func validateProject(dir string) error {
+	shown := termtext.Name(dir)
 	info, err := os.Stat(dir)
 	if os.IsNotExist(err) {
-		return fmt.Errorf("directory not found: %s", dir)
+		return fmt.Errorf("directory not found: %s", shown)
 	}
 	if err != nil {
-		return fmt.Errorf("cannot access directory: %s", err)
+		return fmt.Errorf("cannot access directory: %s", termtext.Name(err.Error()))
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("not a directory: %s", dir)
+		return fmt.Errorf("not a directory: %s", shown)
 	}
 
 	// Check for any recognized project indicator
@@ -201,7 +203,7 @@ func validateProject(dir string) error {
 	// Fallback: check for any recognized source file
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return fmt.Errorf("cannot read directory: %s", err)
+		return fmt.Errorf("cannot read directory: %s", termtext.Name(err.Error()))
 	}
 	recognizedExts := map[string]bool{".go": true, ".py": true, ".ts": true, ".tsx": true}
 	for _, entry := range entries {
@@ -213,5 +215,5 @@ func validateProject(dir string) error {
 		}
 	}
 
-	return fmt.Errorf("no recognized project found in: %s\nSupported: Go (go.mod), Python (pyproject.toml), TypeScript (tsconfig.json)\nEnsure the directory contains source files (.go, .py, .ts)", dir)
+	return fmt.Errorf("no recognized project found in: %s\nSupported: Go (go.mod), Python (pyproject.toml), TypeScript (tsconfig.json)\nEnsure the directory contains source files (.go, .py, .ts)", shown)
 }

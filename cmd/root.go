@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/version"
 )
@@ -40,7 +41,7 @@ func reportError(w io.Writer, err error) int {
 	if err == nil {
 		return 0
 	}
-	fmt.Fprintf(w, "Error: %v\n", err)
+	fmt.Fprintf(w, "Error: %s\n", termtext.Lines(err.Error()))
 	var exitErr *types.ExitError
 	if errors.As(err, &exitErr) {
 		return exitErr.Code

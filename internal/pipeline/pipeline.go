@@ -19,6 +19,7 @@ import (
 	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
 	"github.com/ingo-eichhorst/agent-readyness/internal/recommend"
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -224,7 +225,7 @@ func (p *pipeline) Run(dir string) error {
 
 	if p.htmlOutput != "" && p.scored != nil {
 		if err := p.generateHTMLReport(recs); err != nil {
-			return fmt.Errorf("generate HTML report: %w", err)
+			return fmt.Errorf("generate HTML report: %s", termtext.Name(err.Error()))
 		}
 	}
 
@@ -249,7 +250,7 @@ func (p *pipeline) discoverAndParse(dir string) (*types.ScanResult, []*types.Ana
 	langs := discovery.DetectProjectLanguages(dir)
 	p.langs = langs
 	if len(langs) == 0 {
-		return nil, nil, nil, fmt.Errorf("no recognized source files found in %s\nSupported languages: Go, Python, TypeScript", dir)
+		return nil, nil, nil, fmt.Errorf("no recognized source files found in %s\nSupported languages: Go, Python, TypeScript", termtext.Name(dir))
 	}
 
 	hasGo := false
@@ -266,7 +267,7 @@ func (p *pipeline) discoverAndParse(dir string) (*types.ScanResult, []*types.Ana
 		pkgs, err = p.parser.Parse(dir)
 		p.goUnread = err != nil
 		if err != nil {
-			fmt.Fprintf(p.statusWriter, "Warning: Go parsing error: %v\n", err)
+			fmt.Fprintf(p.statusWriter, "Warning: Go parsing error: %s\n", termtext.Message(err.Error()))
 		}
 	}
 
@@ -277,7 +278,7 @@ func (p *pipeline) discoverAndParse(dir string) (*types.ScanResult, []*types.Ana
 	targets = append(targets, buildNonGoTargets(dir, result)...)
 
 	if len(targets) == 0 {
-		return nil, nil, nil, fmt.Errorf("no analyzable source files found in %s", dir)
+		return nil, nil, nil, fmt.Errorf("no analyzable source files found in %s", termtext.Name(dir))
 	}
 
 	return result, targets, pkgs, nil
@@ -313,11 +314,11 @@ func (p *pipeline) runAnalyzers(targets []*types.AnalysisTarget) {
 	var analysisResults []*types.AnalysisResult
 	for i, a := range p.analyzers {
 		if errs[i] != nil {
-			fmt.Fprintf(p.statusWriter, "Warning: %s analyzer error: %v\n", a.Name(), errs[i])
+			fmt.Fprintf(p.statusWriter, "Warning: %s analyzer error: %s\n", a.Name(), termtext.Message(errs[i].Error()))
 			continue
 		}
 		for _, warning := range results[i].Warnings {
-			fmt.Fprintf(p.statusWriter, "Warning: %s: %s\n", a.Name(), warning)
+			fmt.Fprintf(p.statusWriter, "Warning: %s: %s\n", a.Name(), termtext.Message(warning))
 		}
 		analysisResults = append(analysisResults, results[i])
 	}
@@ -431,7 +432,7 @@ func (p *pipeline) generateHTMLReport(recs []recommend.Recommendation) error {
 		baseline, err = loadBaseline(p.baselinePath)
 		if err != nil {
 			// Warn but continue without baseline
-			fmt.Fprintf(p.statusWriter, "Warning: could not load baseline: %v\n", err)
+			fmt.Fprintf(p.statusWriter, "Warning: could not load baseline: %s\n", termtext.Message(err.Error()))
 		}
 	}
 
@@ -466,7 +467,7 @@ func (p *pipeline) generateHTMLReport(recs []recommend.Recommendation) error {
 	if err := f.Sync(); err == nil {
 		if fi, err := f.Stat(); err == nil {
 			sizeKB := fi.Size() / bytesPerKB
-			fmt.Fprintf(p.statusWriter, "HTML report: %s (%d KB)\n", p.htmlOutput, sizeKB)
+			fmt.Fprintf(p.statusWriter, "HTML report: %s (%d KB)\n", termtext.Name(p.htmlOutput), sizeKB)
 		}
 	}
 

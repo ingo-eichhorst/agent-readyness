@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A Cobertura report has the line rate `NaN` or `Infinity`, which means that it covers no lines. The coverage is 0 % then, as with the other coverage formats. The terminal gave it the highest score before, so C6 drops
   - A category weight in `.arsrc.yml` is `.nan`, `.inf` or above 1e100. The scan now stops with a message that names the category
 - A category with only perfect metrics scores 10, not 10.000000000000002
+- Names from the scanned repository can no longer clear the screen, move the cursor or start a line of their own. In the terminal output, and in warnings and errors, each character of a name or a quoted text that is not visible is shown as `�`: control characters, line breaks, direction marks, and spaces other than the normal one. Paths are not cut, and the JSON output still has the real names
+  - A warning that quotes git or the go command is one line, with a space for each line break in the message
 
 ## [0.0.8] - 2026-03-12
 

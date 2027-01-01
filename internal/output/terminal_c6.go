@@ -6,6 +6,7 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -66,7 +67,8 @@ func renderC6(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 			if tf.HasExternalDep {
 				extDep = " [external-dep]"
 			}
-			fmt.Fprintf(w, "    %s.%s  assertions=%d%s  (%s:%d)\n", tf.Package, tf.Name, tf.AssertionCount, extDep, tf.File, tf.Line)
+			fmt.Fprintf(w, "    %s.%s  assertions=%d%s  (%s:%d)\n",
+				termtext.Name(tf.Package), termtext.Name(tf.Name), tf.AssertionCount, extDep, termtext.Name(tf.File), tf.Line)
 		}
 	}
 }

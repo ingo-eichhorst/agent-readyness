@@ -13,6 +13,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/gosource"
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 )
 
 // isTestMain reports whether pkg is the main package that the go command writes
@@ -36,7 +37,7 @@ func removeGeneratedFiles(pkg *ParsedPackage) bool {
 	for _, goFile := range pkg.GoFiles {
 		generated, err := gosource.IsGenerated(goFile)
 		if err != nil {
-			log.Printf("warning: %s: failed to check generated status: %v", goFile, err)
+			log.Printf("warning: %s: failed to check generated status: %s", termtext.Name(goFile), termtext.Name(err.Error()))
 		}
 		handwritten[filepath.Base(goFile)] = !generated
 		if !generated {

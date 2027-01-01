@@ -63,6 +63,8 @@ func TestReadModel_Errors(t *testing.T) {
 			"yaml: unmarshal errors:\n  line 2: field clear not found in type mmi.review"},
 		{"escape sequence in a key", "  \"\\e[2Jx\": 1\n",
 			"yaml: unmarshal errors:\n  line 2: field \uFFFD[2Jx not found in type mmi.architecture"},
+		{"line break in a key", "  \"la\\nyer\": 1\n",
+			"yaml: unmarshal errors:\n  line 2: field la\uFFFDyer not found in type mmi.architecture"},
 		{"key given twice", "  layers: []\n  layers: []\n",
 			"yaml: unmarshal errors:\n  line 3: mapping key \"layers\" already defined at line 2"},
 

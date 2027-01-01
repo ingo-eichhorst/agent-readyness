@@ -7,6 +7,7 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -122,7 +123,7 @@ func renderC7VerboseTasks(w io.Writer, m *types.C7Metrics, bold *color.Color) {
 	for _, tr := range m.TaskResults {
 		fmt.Fprintf(w, "    %s: score=%d status=%s (%.1fs)\n", tr.TaskName, tr.Score, tr.Status, tr.Duration)
 		if tr.Reasoning != "" {
-			fmt.Fprintf(w, "      Reasoning: %s\n", tr.Reasoning)
+			fmt.Fprintf(w, "      Reasoning: %s\n", termtext.Message(tr.Reasoning))
 		}
 	}
 }
@@ -174,24 +175,24 @@ func RenderC7Debug(w io.Writer, analysisResults []*types.AnalysisResult) {
 		}
 
 		for i, ds := range mr.DebugSamples {
-			fmt.Fprintf(w, "  Sample %d: %s\n", i+1, ds.Description)
-			fmt.Fprintf(w, "  File:     %s\n", ds.FilePath)
+			fmt.Fprintf(w, "  Sample %d: %s\n", i+1, termtext.Name(ds.Description))
+			fmt.Fprintf(w, "  File:     %s\n", termtext.Name(ds.FilePath))
 			fmt.Fprintf(w, "  Score:    %d/10  Duration: %.1fs\n", ds.Score, ds.Duration)
 
 			// Prompt (truncated, dim)
 			prompt := truncateString(ds.Prompt, truncateShort)
-			dim.Fprintf(w, "  Prompt:   %s\n", prompt)
+			dim.Fprintf(w, "  Prompt:   %s\n", debugText(prompt))
 
 			// Response (truncated)
 			response := truncateString(ds.Response, truncateLong)
-			fmt.Fprintf(w, "  Response: %s\n", response)
+			fmt.Fprintf(w, "  Response: %s\n", debugText(response))
 
 			// Score trace
 			renderScoreTrace(w, ds.ScoreTrace)
 
 			// Error (red, if present)
 			if ds.Error != "" {
-				red.Fprintf(w, "  Error: %s\n", ds.Error)
+				red.Fprintf(w, "  Error: %s\n", termtext.Message(ds.Error))
 			}
 
 			// Blank line between samples (but not after the last)
@@ -200,6 +201,13 @@ func RenderC7Debug(w io.Writer, analysisResults []*types.AnalysisResult) {
 			}
 		}
 	}
+}
+
+// debugText makes a prompt or a response printable. Both quote the scanned repository. The
+// lines after the first one start below the text of the first, further right than any line
+// of a report, so that none of them can pass for one.
+func debugText(text string) string {
+	return strings.ReplaceAll(termtext.Lines(text), "\n", "\n            ")
 }
 
 // renderScoreTrace prints the score trace breakdown for a single debug sample.

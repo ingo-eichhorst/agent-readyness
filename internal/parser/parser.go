@@ -10,6 +10,8 @@ import (
 	"log"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 )
 
 // ParsedPackage holds all analysis-relevant data for a single Go package
@@ -93,7 +95,7 @@ func deduplicateAndConvertPackages(pkgs []*packages.Package) []*ParsedPackage {
 func isValidPackage(pkg *packages.Package) bool {
 	if len(pkg.Errors) > 0 {
 		for _, e := range pkg.Errors {
-			log.Printf("warning: package %s: %s", pkg.PkgPath, e)
+			log.Printf("warning: package %s: %s", termtext.Name(pkg.PkgPath), termtext.Message(e.Error()))
 		}
 		// Still include if we got useful data (partial results)
 		if pkg.Types == nil || len(pkg.Syntax) == 0 {

@@ -11,6 +11,7 @@ import (
 	ignore "github.com/sabhiram/go-gitignore"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/gosource"
+	"github.com/ingo-eichhorst/agent-readyness/internal/termtext"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -80,7 +81,7 @@ func loadGitIgnore(rootDir string) (*ignore.GitIgnore, error) {
 	}
 	gi, err := ignore.CompileIgnoreFile(gitignorePath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse .gitignore: %w", err)
+		return nil, fmt.Errorf("failed to parse .gitignore: %s", termtext.Name(err.Error()))
 	}
 	return gi, nil
 }
@@ -91,9 +92,14 @@ type walkContext struct {
 	result    *types.ScanResult
 }
 
+// warn prints a warning of one line to stderr. The names in it are not trusted.
+func warn(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "warning: %s\n", termtext.Name(fmt.Sprintf(format, args...)))
+}
+
 func (wc *walkContext) visitEntry(path string, d fs.DirEntry, err error) error {
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: skipping %s: %v\n", path, err)
+		warn("skipping %s: %v", path, err)
 		wc.result.SkippedCount++
 		if d != nil && d.IsDir() {
 			return fs.SkipDir
@@ -102,7 +108,7 @@ func (wc *walkContext) visitEntry(path string, d fs.DirEntry, err error) error {
 	}
 
 	if d.Type()&fs.ModeSymlink != 0 {
-		fmt.Fprintf(os.Stderr, "warning: skipping symlink %s\n", path)
+		warn("skipping symlink %s", path)
 		wc.result.SymlinkCount++
 		return nil
 	}
@@ -133,7 +139,7 @@ func (wc *walkContext) handleFile(path, name string) error {
 
 	relPath, err := filepath.Rel(wc.rootDir, path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: skipping %s: failed to compute relative path: %v\n", path, err)
+		warn("skipping %s: failed to compute relative path: %v", path, err)
 		wc.result.SkippedCount++
 		return nil
 	}
@@ -181,7 +187,7 @@ func (wc *walkContext) checkExclusions(file *types.DiscoveredFile, relPath strin
 	if lang == types.LangGo {
 		generated, err := gosource.IsGenerated(file.Path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: skipping %s: failed to check generated status: %v\n", relPath, err)
+			warn("skipping %s: failed to check generated status: %v", relPath, err)
 			wc.result.SkippedCount++
 			return true
 		}

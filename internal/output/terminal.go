@@ -12,6 +12,8 @@ package output
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/fatih/color"
@@ -74,8 +76,8 @@ func renderFileCounts(w io.Writer, result *types.ScanResult) {
 func renderPerLanguageCounts(w io.Writer, result *types.ScanResult) {
 	if len(result.PerLanguage) > 1 || (len(result.PerLanguage) == 1 && result.PerLanguage[types.LangGo] == 0) {
 		fmt.Fprintln(w, "  Per-language source files:")
-		for lang, count := range result.PerLanguage {
-			fmt.Fprintf(w, "    %-12s %d\n", string(lang)+":", count)
+		for _, lang := range slices.Sorted(maps.Keys(result.PerLanguage)) {
+			fmt.Fprintf(w, "    %-12s %d\n", string(lang)+":", result.PerLanguage[lang])
 		}
 	}
 }

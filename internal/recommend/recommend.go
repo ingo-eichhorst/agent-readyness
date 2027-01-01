@@ -1,8 +1,9 @@
 package recommend
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
@@ -144,9 +145,13 @@ func Generate(scored *types.ScoredResult, cfg *scoring.ScoringConfig) []Recommen
 		}
 	}
 
-	// Sort by impact descending
-	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].ScoreImprovement > candidates[j].ScoreImprovement
+	// Sort by impact descending, then by name
+	slices.SortFunc(candidates, func(a, b Recommendation) int {
+		return cmp.Or(
+			cmp.Compare(b.ScoreImprovement, a.ScoreImprovement),
+			cmp.Compare(a.Category, b.Category),
+			cmp.Compare(a.MetricName, b.MetricName),
+		)
 	})
 
 	// Cap at 5

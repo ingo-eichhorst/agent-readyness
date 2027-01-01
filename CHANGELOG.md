@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - TypeScript: `export ... from` is followed, and so are `paths` and `baseUrl` from the nearest `tsconfig.json`, with `extends`
   - Test files are no longer part of the graph
 - `circular_deps` counts groups of files that depend on each other, not the loops a search happens to meet. One group counts as 1 whatever its size, so the number drops in repositories with a large tangle. The evidence names the size and the first members of each group, `--verbose` lists all members (#94)
+- Two scans of the same files give the same output, byte for byte, in the terminal and in JSON (with `--no-llm`). Before, the order of languages, the choice of evidence among entries of equal rank and the last digit of some scores changed from run to run (#94)
+  - Evidence of equal rank comes by file, then by line. `temporal_coupling_pct` names the strongest pairs first
+  - The staleness of a repository counts up to the start of the day (UTC), so its C5 score changes once a day and not with every scan
+  - With `--no-llm` the first line no longer depends on whether the Claude CLI answers in time
+  - One limit stays: if `git log` needs more than 25 seconds, C5 uses the commits read until then
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - A category with only perfect metrics scores 10, not 10.000000000000002
 

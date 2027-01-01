@@ -2,7 +2,6 @@ package scoring
 
 import (
 	"fmt"
-	"sort"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
@@ -87,23 +86,14 @@ func c6TestIsolationEvidence(evidence map[string][]types.EvidenceItem, m *types.
 
 // c6AssertionDensityEvidence collects tests with lowest assertion counts.
 func c6AssertionDensityEvidence(evidence map[string][]types.EvidenceItem, m *types.C6Metrics) {
-	if len(m.TestFunctions) == 0 {
-		return
-	}
-	sorted := make([]types.TestFunctionMetric, len(m.TestFunctions))
-	copy(sorted, m.TestFunctions)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].AssertionCount < sorted[j].AssertionCount
-	})
-	limit := capLimit(len(sorted), evidenceTopN)
-	items := make([]types.EvidenceItem, limit)
-	for i := 0; i < limit; i++ {
-		items[i] = types.EvidenceItem{
-			FilePath:    sorted[i].File,
-			Line:        sorted[i].Line,
-			Value:       float64(sorted[i].AssertionCount),
-			Description: fmt.Sprintf("%s has %d assertions", sorted[i].Name, sorted[i].AssertionCount),
-		}
-	}
-	evidence["assertion_density_avg"] = items
+	evidence["assertion_density_avg"] = buildTopNEvidence(
+		m.TestFunctions,
+		func(a, b types.TestFunctionMetric) bool { return a.AssertionCount < b.AssertionCount },
+		func(tf types.TestFunctionMetric) float64 { return float64(tf.AssertionCount) },
+		func(tf types.TestFunctionMetric) string { return tf.File },
+		func(tf types.TestFunctionMetric) int { return tf.Line },
+		func(tf types.TestFunctionMetric) string {
+			return fmt.Sprintf("%s has %d assertions", tf.Name, tf.AssertionCount)
+		},
+	)
 }

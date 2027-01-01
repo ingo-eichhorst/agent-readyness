@@ -1,6 +1,9 @@
 package c2
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
@@ -116,8 +119,10 @@ func aggregateC2Metrics(perLang map[types.Language]*types.C2LanguageMetrics) *ty
 		return nil
 	}
 
+	// The order of the sum decides its last digit, so it must not come from the map.
 	agg := &types.C2LanguageMetrics{}
-	for _, m := range perLang {
+	for _, lang := range slices.Sorted(maps.Keys(perLang)) {
+		m := perLang[lang]
 		w := float64(m.LOC) / float64(totalLOC)
 		agg.TypeAnnotationCoverage += m.TypeAnnotationCoverage * w
 		agg.NamingConsistency += m.NamingConsistency * w

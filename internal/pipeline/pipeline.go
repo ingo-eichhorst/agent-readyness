@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -281,27 +280,29 @@ func (p *pipeline) injectGoPackages(pkgs []*parser.ParsedPackage) {
 func (p *pipeline) runAnalyzers(targets []*types.AnalysisTarget) {
 	p.onProgress("analyze", "Analyzing code...")
 	p.results = nil
+	// Each analyzer has its own place, so that neither the results nor the warnings
+	// depend on which analyzer is done first.
+	results := make([]*types.AnalysisResult, len(p.analyzers))
+	errs := make([]error, len(p.analyzers))
 	g := new(errgroup.Group)
-	var mu sync.Mutex
-	var analysisResults []*types.AnalysisResult
-
-	for _, a := range p.analyzers {
-		a := a
+	for i, a := range p.analyzers {
 		g.Go(func() error {
-			ar, err := a.Analyze(targets)
-			if err != nil {
-				fmt.Fprintf(p.statusWriter, "Warning: %s analyzer error: %v\n", a.Name(), err)
-				return nil
-			}
-			mu.Lock()
-			analysisResults = append(analysisResults, ar)
-			mu.Unlock()
+			results[i], errs[i] = a.Analyze(targets)
 			return nil
 		})
 	}
 	_ = g.Wait()
 
-	sort.Slice(analysisResults, func(i, j int) bool {
+	var analysisResults []*types.AnalysisResult
+	for i, a := range p.analyzers {
+		if errs[i] != nil {
+			fmt.Fprintf(p.statusWriter, "Warning: %s analyzer error: %v\n", a.Name(), errs[i])
+			continue
+		}
+		analysisResults = append(analysisResults, results[i])
+	}
+
+	sort.SliceStable(analysisResults, func(i, j int) bool {
 		return analysisResults[i].Category < analysisResults[j].Category
 	})
 	p.results = analysisResults

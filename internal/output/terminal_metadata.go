@@ -1,9 +1,10 @@
 package output
 
 import (
+	"cmp"
 	"fmt"
 	"io"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/fatih/color"
@@ -48,8 +49,8 @@ func formatLanguageBreakdown(breakdown map[types.Language]float64) string {
 	for lang, pct := range breakdown {
 		sorted = append(sorted, langPct{lang, pct})
 	}
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].pct > sorted[j].pct
+	slices.SortFunc(sorted, func(a, b langPct) int {
+		return cmp.Or(cmp.Compare(b.pct, a.pct), cmp.Compare(a.lang, b.lang))
 	})
 
 	parts := make([]string, len(sorted))

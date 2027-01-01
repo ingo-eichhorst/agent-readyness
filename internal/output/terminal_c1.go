@@ -1,9 +1,10 @@
 package output
 
 import (
+	"cmp"
 	"fmt"
 	"io"
-	"sort"
+	"slices"
 
 	"github.com/fatih/color"
 
@@ -116,10 +117,19 @@ func renderC1VerboseFunctions(w io.Writer, m *types.C1Metrics, bold *color.Color
 }
 
 // renderC1TopFunctions sorts and renders the top N functions by the given comparator.
+// Functions that less does not tell apart come by file, then by line.
 func renderC1TopFunctions(w io.Writer, funcs []types.FunctionMetric, less func(a, b types.FunctionMetric) bool, format func(types.FunctionMetric) string) {
 	sorted := make([]types.FunctionMetric, len(funcs))
 	copy(sorted, funcs)
-	sort.Slice(sorted, func(i, j int) bool { return less(sorted[i], sorted[j]) })
+	slices.SortStableFunc(sorted, func(a, b types.FunctionMetric) int {
+		if less(a, b) {
+			return -1
+		}
+		if less(b, a) {
+			return 1
+		}
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
+	})
 	limit := verboseTopN
 	if len(sorted) < limit {
 		limit = len(sorted)

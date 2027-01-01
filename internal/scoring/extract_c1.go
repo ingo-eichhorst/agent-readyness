@@ -2,11 +2,9 @@ package scoring
 
 import (
 	"fmt"
-	"sort"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
-
 
 // extractC1 extracts C1 (Code Health) metrics from an AnalysisResult and collects evidence.
 func extractC1(ar *types.AnalysisResult) (map[string]float64, map[string]bool, map[string][]types.EvidenceItem) {
@@ -110,20 +108,14 @@ func collectCouplingEvidence(coupling map[string]int, descFmt, key string, evide
 	for pkg, count := range coupling {
 		entries = append(entries, pkgCount{pkg, count})
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].count > entries[j].count
-	})
-	limit := min(evidenceTopN, len(entries))
-	items := make([]types.EvidenceItem, limit)
-	for i := 0; i < limit; i++ {
-		items[i] = types.EvidenceItem{
-			FilePath:    entries[i].pkg,
-			Line:        0,
-			Value:       float64(entries[i].count),
-			Description: fmt.Sprintf(descFmt, entries[i].count),
-		}
-	}
-	evidence[key] = items
+	evidence[key] = buildTopNEvidence(
+		entries,
+		func(a, b pkgCount) bool { return a.count > b.count },
+		func(p pkgCount) float64 { return float64(p.count) },
+		func(p pkgCount) string { return p.pkg },
+		nil,
+		func(p pkgCount) string { return fmt.Sprintf(descFmt, p.count) },
+	)
 }
 
 func c1DuplicationEvidence(m *types.C1Metrics, evidence map[string][]types.EvidenceItem) {

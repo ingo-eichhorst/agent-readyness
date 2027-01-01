@@ -87,7 +87,7 @@ func analyzeCommits(t *testing.T, commits []gitCommit) *types.C5Metrics {
 				t.Fatal(err)
 			}
 		}
-		git(c.author, date, "add", ".")
+		git(c.author, date, "add", "-f", ".") // some people let git ignore lock files everywhere
 		git(c.author, date, "commit", "-q", "-m", "change")
 	}
 

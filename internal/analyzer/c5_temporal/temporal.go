@@ -115,6 +115,7 @@ type commitInfo struct {
 }
 
 // addFile adds a file of the commit. All metrics read Files, so a lock file counts in none.
+// The commit itself stays: staleness and the time windows go by the date of HEAD.
 func (c *commitInfo) addFile(file fileChange) {
 	if isLockFile(file.Path) {
 		c.hasLockFile = true

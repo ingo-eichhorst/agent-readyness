@@ -16,7 +16,7 @@ func TestRun_JSONWithOnlyLockFilesChanged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "uv.lock"), []byte("version = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitAt(t, dir, lastWeek, "add", ".")
+	gitAt(t, dir, lastWeek, "add", "-f", ".") // some people let git ignore lock files everywhere
 	gitAt(t, dir, lastWeek, "commit", "-q", "-m", "second")
 
 	want := map[string]float64{

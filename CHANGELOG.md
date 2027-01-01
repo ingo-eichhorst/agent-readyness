@@ -49,9 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A scan warns when C5 could not read the whole git history. Before, it used what it had read and did not say so. The warning goes to stderr with `--json`, and the JSON output does not change
   - `git log` needed more than 25 seconds, or failed after some commits: the warning gives the number of commits used, and the reason of a failure. The last commit before the cut no longer counts, because some of its files can be missing
   - The date of the last commit could not be read within 5 seconds, or at all, and today's date was used
-- Lock files no longer count in C5, because a tool writes them. Scores can move in both directions (#77)
+- Lock files no longer count in the five metrics of C5, because a tool writes them. Scores can move in both directions (#77)
   - Left out in any folder, by exact name: `go.sum`, `go.work.sum`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `deno.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pdm.lock`, `Cargo.lock`, `composer.lock` and `Gemfile.lock`. Files that people edit, such as `go.mod` or `package.json`, still count
-  - A commit that changes only lock files does not count for the churn rate. It stays in "Total commits"
+  - A commit that changes only lock files does not count for the churn rate. It stays in "Total commits", and the staleness of a repository still counts from its last commit, whatever that changes
 - The search for duplicated code (C1) no longer compares every pair of equal blocks, which took minutes and more than 10 GB of memory on large repositories such as wazero. The duplication rate and its evidence stay the same
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - `--json` no longer fails with "unsupported value: NaN" in these cases:

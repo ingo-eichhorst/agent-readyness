@@ -84,3 +84,24 @@ func shortName(node string, fileOf map[string]string) string {
 	}
 	return path.Base(node)
 }
+
+// relationEvidence lists the first relations, each with what describe says about the use.
+func relationEvidence(relations []relation, describe func(relation) string) []types.EvidenceItem {
+	var evidence []types.EvidenceItem
+	for _, rel := range relations[:min(len(relations), evidenceItems)] {
+		evidence = append(evidence, types.EvidenceItem{
+			FilePath:    rel.from,
+			Value:       1,
+			Description: fmt.Sprintf("uses %s: %s", rel.to, describe(rel)),
+		})
+	}
+	return evidence
+}
+
+// blockEvidence names a block and its size. A block has no path of its own.
+func blockEvidence(kind, name, what string, lines int) types.EvidenceItem {
+	return types.EvidenceItem{
+		Value:       float64(lines),
+		Description: fmt.Sprintf("%s %q is the %s with %d lines", kind, name, what, lines),
+	}
+}

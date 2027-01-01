@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The JSON output has an `mmi` object: the Modularity Maturity Index (MMI) by Carola Lilienthal, an architecture score from 0 to 10. It does not count towards the composite score (#94)
   - Eight of the 22 criteria are measured from the code: large classes, long methods, large packages, complex methods, and the share and size of class and package cycles. Each has its raw value, score, count and evidence
   - `value` is `null` until every criterion has a score. Until then `range` gives the lowest and the highest possible value, and `weight_covered` says how much of the weight is known
+- `.arsrc.yml` can describe the intended architecture in an `architecture` block. ARS compares the code with it and rates the other 14 criteria of the MMI. Without the block, `mmi` stays as it is (#94)
+  - `layers` from top to bottom, `modules` and `patterns` with what they may use (`uses`), and the files that others may use (`interface`). Files are matched by path patterns that start with `/`
+  - `review` takes the answers `yes`, `partial` or `no` to the five questions that only people can answer, with names and a date. The JSON output shows both under `review`
+  - `ignore_cycles` lists files whose cycles you accept. The JSON output shows the list and the cycles it leaves out under `ignored_cycles`
+  - A mistake in the block ends the scan with an error, before the slow analyzers start: an unknown key, a file in two blocks, a block without files, or a name that does not exist. Unknown keys elsewhere in `.arsrc.yml` are still ignored
 
 ### Changed
 - The `version` of the JSON output is `"4"` instead of `"3"`, because of the new `mmi` object. All other fields stay as they are

@@ -63,3 +63,34 @@ func TestJSON_MMIValue(t *testing.T) {
 		t.Errorf("mmi = %s, want %s", got, want)
 	}
 }
+
+// TestJSON_MMIModel checks what an architecture block adds: the cycles left out and the
+// reviewers. What is unknown is null or an empty list.
+func TestJSON_MMIModel(t *testing.T) {
+	const start = `{"value":null,"range":[0,10],"weight_covered":0,"sections":[]`
+	tests := []struct {
+		name   string
+		report types.MMIReport
+		want   string
+	}{
+		{"everything", types.MMIReport{
+			IgnoredCycles: &types.MMIIgnoredCycles{Patterns: []string{"/db/**"}, Classes: 1, Packages: 2, Evidence: []types.EvidenceItem{
+				{FilePath: "db/a.py", Value: 2, Description: "2 classes"},
+			}},
+			Review: &types.MMIReview{By: []string{"Ada", "Grace"}, At: "2026-12-30"},
+		}, `,"ignored_cycles":{"patterns":["/db/**"],"classes":1,"packages":2,"evidence":[` +
+			`{"file_path":"db/a.py","line":0,"value":2,"description":"2 classes"}]},` +
+			`"review":{"reviewed_by":["Ada","Grace"],"reviewed_at":"2026-12-30"}}`},
+		{"empty", types.MMIReport{IgnoredCycles: &types.MMIIgnoredCycles{}, Review: &types.MMIReview{}},
+			`,"ignored_cycles":{"patterns":[],"classes":0,"packages":0,"evidence":[]},"review":{"reviewed_by":[],"reviewed_at":null}}`},
+		{"no model", types.MMIReport{}, `}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.report.High = 10
+			if got := renderMMI(t, &tt.report); got != start+tt.want {
+				t.Errorf("mmi:\n got %s\nwant %s", got, start+tt.want)
+			}
+		})
+	}
+}

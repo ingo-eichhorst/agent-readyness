@@ -53,6 +53,7 @@ type pipeline struct {
 	langs        []types.Language    // detected project languages
 	repoMeta     *types.RepoMetadata // collected repository metadata
 	mmiReport    *types.MMIReport    // architecture score, separate from scored
+	model        *mmi.Model          // intended architecture; nil if .arsrc.yml has none
 	goUnread     bool                // the Go packages could not be loaded
 }
 
@@ -166,6 +167,12 @@ func (p *pipeline) SetHTMLOutput(htmlPath, baselinePath string) {
 	p.baselinePath = baselinePath
 }
 
+// SetArchitecture hands over the intended architecture that the MMI compares the code
+// with. A nil model means that there is none.
+func (p *pipeline) SetArchitecture(model *mmi.Model) {
+	p.model = model
+}
+
 // SetBadgeOutput enables shields.io badge markdown generation in output.
 func (p *pipeline) SetBadgeOutput(enabled bool) {
 	p.badgeOutput = enabled
@@ -197,13 +204,18 @@ func (p *pipeline) Run(dir string) error {
 	if err != nil {
 		return err
 	}
+	if err := p.checkArchitecture(result, targets); err != nil {
+		return err
+	}
 
 	p.onProgress("metadata", "Collecting repository metadata...")
 	p.repoMeta = metadata.Collect(dir, result)
 
 	p.injectGoPackages(pkgs)
 	p.runAnalyzers(targets)
-	p.mmiReport = p.measureMMI(dir)
+	if p.mmiReport, err = p.measureMMI(dir); err != nil {
+		return err
+	}
 	recs := p.scoreAndRecommend(dir)
 
 	if err := p.renderOutput(result, recs); err != nil {
@@ -313,13 +325,37 @@ func (p *pipeline) runAnalyzers(targets []*types.AnalysisTarget) {
 	p.results = analysisResults
 }
 
-// measureMMI rates the architecture. If the Go packages could not be loaded, every
-// criterion is missing: the other languages must not pass for the whole code.
-func (p *pipeline) measureMMI(dir string) *types.MMIReport {
+// checkArchitecture compares the model with the source files. It runs before the analyzers,
+// because C4 and C7 can take minutes. Files that discovery found count too: the go command
+// leaves out those for other platforms and in nested modules. If the Go packages could not
+// be loaded, there is nothing to measure and so nothing to check.
+func (p *pipeline) checkArchitecture(found *types.ScanResult, targets []*types.AnalysisTarget) error {
 	if p.goUnread {
-		return mmi.Analyze(dir, nil)
+		return nil
 	}
-	return mmi.Analyze(dir, p.results)
+	var files []string
+	for _, file := range found.Files {
+		if file.Class == types.ClassSource {
+			files = append(files, filepath.ToSlash(file.RelPath))
+		}
+	}
+	for _, target := range targets {
+		for _, file := range target.Files {
+			if file.Class == types.ClassSource {
+				files = append(files, filepath.ToSlash(file.RelPath))
+			}
+		}
+	}
+	return p.model.Check(files)
+}
+
+// measureMMI rates the architecture. If the Go packages could not be loaded, every
+// measured criterion is missing: the other languages must not pass for the whole code.
+func (p *pipeline) measureMMI(dir string) (*types.MMIReport, error) {
+	if p.goUnread {
+		return mmi.Analyze(dir, nil, p.model)
+	}
+	return mmi.Analyze(dir, p.results, p.model)
 }
 
 func (p *pipeline) scoreAndRecommend(dir string) []recommend.Recommendation {

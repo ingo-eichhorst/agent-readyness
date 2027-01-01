@@ -424,3 +424,48 @@ func TestScanJSON_StdoutIsValidJSON(t *testing.T) {
 		t.Errorf("stderr should still say where the HTML report went, got %q", stderr.String())
 	}
 }
+
+// The architecture block of .arsrc.yml reaches the mmi object, and a mistake in it ends the
+// scan with an error that says where it is.
+func TestScanJSON_Architecture(t *testing.T) {
+	scan := func(architecture string) (string, error) {
+		resetScanFlags()
+		dir := makeMinimalGoProject(t)
+		if err := os.WriteFile(filepath.Join(dir, ".arsrc.yml"), []byte(architecture), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		rootCmd.SetOut(&stdout)
+		rootCmd.SetErr(&stderr)
+		rootCmd.SetArgs([]string{"scan", dir, "--json", "--no-llm"})
+		err := rootCmd.Execute()
+		return stdout.String(), err
+	}
+
+	out, err := scan("architecture: {layers: [{name: all, match: [/**]}], review: {patterns_visible: no, reviewed_by: [Ada]}}\n")
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	var report struct {
+		MMI struct {
+			Review struct {
+				ReviewedBy []string `json:"reviewed_by"`
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatal(err)
+	}
+	if by := report.MMI.Review.ReviewedBy; len(by) != 1 || by[0] != "Ada" {
+		t.Errorf("reviewed_by = %v, want Ada", by)
+	}
+
+	for config, want := range map[string]string{
+		"architecture: {layer: []}\n":                              "line 1: field layer not found in type mmi.architecture",
+		"architecture: {layers: [{name: a, match: [/gone/**]}]}\n": `architecture: layers: "a" matches no source file`,
+	} {
+		if out, err := scan(config); err == nil || !strings.Contains(err.Error(), want) || out != "" {
+			t.Errorf("%q: error %v with output %q, want %q and no output", config, err, out, want)
+		}
+	}
+}

@@ -203,7 +203,7 @@ var metricDisplayNames = map[string]string{
 	"duplication_rate":         "Duplication rate",
 	"max_dir_depth":            "Max dir depth",
 	"module_fanout_avg":        "Module fanout avg",
-	"circular_deps":            "Circular deps",
+	"modules_in_cycles_pct":    "Modules in cycles",
 	"import_complexity_avg":    "Import complexity",
 	"dead_exports":             "Dead exports",
 	"test_to_code_ratio":       "Test-to-code ratio",

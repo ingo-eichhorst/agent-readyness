@@ -217,6 +217,14 @@ var researchCitations = []citation{
 	},
 	{
 		Category:    "C3",
+		Title:       "Langlebige Software-Architekturen, 4th edition",
+		Authors:     "Lilienthal",
+		Year:        2024,
+		URL:         "https://www.oreilly.com/library/view/langlebige-software-architekturen-4th/9781098169091/",
+		Description: "Limits for the share of modules in cycles (criterion 2.2.1 of the Modularity Maturity Index, table 11-1); in German",
+	},
+	{
+		Category:    "C3",
 		Title:       "Exploring the Structure of Complex Software Designs: An Empirical Study of Open Source and Proprietary Code",
 		Authors:     "MacCormack et al.",
 		Year:        2006,

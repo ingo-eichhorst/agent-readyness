@@ -3,7 +3,11 @@ package scoring
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/mmi"
 )
 
 func TestDefaultConfig_Structure(t *testing.T) {
@@ -149,13 +153,13 @@ func TestDefaultConfig_MetricNames(t *testing.T) {
 
 	c1Names := map[string]bool{
 		"complexity_avg":        false,
-		"func_length_avg":      false,
-		"file_size_avg":        false,
-		"max_file_size":        false,
-		"large_file_pct":       false,
+		"func_length_avg":       false,
+		"file_size_avg":         false,
+		"max_file_size":         false,
+		"large_file_pct":        false,
 		"afferent_coupling_avg": false,
 		"efferent_coupling_avg": false,
-		"duplication_rate":     false,
+		"duplication_rate":      false,
 	}
 	c1 := cfg.Categories["C1"]
 	for _, m := range c1.Metrics {
@@ -191,11 +195,11 @@ func TestDefaultConfig_MetricNames(t *testing.T) {
 	}
 
 	c3Names := map[string]bool{
-		"max_dir_depth":        false,
-		"module_fanout_avg":    false,
-		"circular_deps":       false,
+		"max_dir_depth":         false,
+		"module_fanout_avg":     false,
+		"modules_in_cycles_pct": false,
 		"import_complexity_avg": false,
-		"dead_exports":        false,
+		"dead_exports":          false,
 	}
 	c3 := cfg.Categories["C3"]
 	for _, m := range c3.Metrics {
@@ -211,11 +215,11 @@ func TestDefaultConfig_MetricNames(t *testing.T) {
 	}
 
 	c6Names := map[string]bool{
-		"test_to_code_ratio":   false,
-		"coverage_percent":     false,
-		"test_isolation":       false,
+		"test_to_code_ratio":    false,
+		"coverage_percent":      false,
+		"test_isolation":        false,
 		"assertion_density_avg": false,
-		"test_file_ratio":     false,
+		"test_file_ratio":       false,
 	}
 	c6 := cfg.Categories["C6"]
 	for _, m := range c6.Metrics {
@@ -270,6 +274,23 @@ func TestDefaultConfig_MetricNames(t *testing.T) {
 		if !found {
 			t.Errorf("missing C5 metric %q", name)
 		}
+	}
+}
+
+// TestCycleShareBreakpoints_LimitsOfTheMMI compares the breakpoints with the published table
+// of criterion 2.2.1. Both give the same score at every limit, and only the limit that
+// stands for a score of 0 is left out.
+func TestCycleShareBreakpoints_LimitsOfTheMMI(t *testing.T) {
+	table := mmi.Table["2.2.1"]
+	want := []Breakpoint{{Value: 0, Score: table.Score(0)}}
+	for _, limit := range slices.Backward(table.Limits[1:]) { // from 2.5% up to 22.5%
+		want = append(want, Breakpoint{Value: limit, Score: table.Score(limit)})
+	}
+	if got := cycleShareBreakpoints(); !slices.Equal(got, want) {
+		t.Errorf("breakpoints = %v, want %v", got, want)
+	}
+	if score := table.Score(table.Limits[0]); score != 0 {
+		t.Errorf("the limit that is left out scores %v, want 0", score)
 	}
 }
 
@@ -343,6 +364,25 @@ categories:
 	c3 := cfg.Categories["C3"]
 	if c3.Weight != 0.20 {
 		t.Errorf("C3 weight = %v, want 0.20 (default)", c3.Weight)
+	}
+}
+
+// Nothing measures circular_deps any more, so its raw value would be 0 and its score 10.
+func TestLoadConfig_RenamedMetric(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	for name, renamed := range map[string]bool{"circular_deps": true, "modules_in_cycles_pct": false} {
+		content := "categories:\n  C3:\n    weight: 0.2\n    metrics:\n      - name: " + name +
+			"\n        weight: 1\n        breakpoints: [{value: 0, score: 10}, {value: 50, score: 1}]\n"
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadConfig(path)
+		if !renamed && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if renamed && (err == nil || !strings.Contains(err.Error(), `"circular_deps" is now "modules_in_cycles_pct"`)) {
+			t.Errorf("%s: error = %v, want one with the new name", name, err)
+		}
 	}
 }
 

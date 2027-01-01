@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"os"
 	"path/filepath"
@@ -111,6 +112,23 @@ func (c *ProjectConfig) Validate() error {
 	}
 
 	return nil
+}
+
+// RenamedMetrics returns a message for each entry that names a metric by its old name. ARS
+// reads the block "metrics" but does not apply it, and "weights" is for categories, so such
+// an entry never changed a score. That is why it does not end the scan.
+func (c *ProjectConfig) RenamedMetrics() []string {
+	var messages []string
+	report := func(names iter.Seq[string], reason string) {
+		for _, name := range slices.Sorted(names) {
+			if renamed := scoring.RenamedMetric(name); renamed != "" {
+				messages = append(messages, fmt.Sprintf("%s. %s, so the entry has no effect under either name", renamed, reason))
+			}
+		}
+	}
+	report(maps.Keys(c.Metrics), `ARS does not apply the block "metrics"`)
+	report(maps.Keys(c.Scoring.Weights), `"scoring.weights" takes only categories such as C3`)
+	return messages
 }
 
 // ApplyToScoringConfig applies project config overrides to a ScoringConfig.

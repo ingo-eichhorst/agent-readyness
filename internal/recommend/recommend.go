@@ -42,7 +42,7 @@ var agentImpact = map[string]string{
 	"efferent_coupling_avg": "High outgoing coupling means agents must understand many dependencies",
 	"max_dir_depth":         "Deep directory nesting makes project navigation harder for agents",
 	"module_fanout_avg":     "High module coupling means agent changes ripple across many packages",
-	"circular_deps":         "Circular dependencies confuse agent dependency analysis",
+	"modules_in_cycles_pct": "Circular dependencies confuse agent dependency analysis",
 	"import_complexity_avg": "Complex imports make it harder for agents to understand module boundaries",
 	"dead_exports":          "Dead exports clutter the API surface agents must understand",
 	"test_to_code_ratio":    "Low test coverage means agents cannot verify their changes",
@@ -67,7 +67,7 @@ var actionTemplates = map[string]string{
 	"efferent_coupling_avg": "Reduce avg outgoing dependencies from %.1f by applying dependency inversion",
 	"max_dir_depth":         "Flatten directory structure from depth %d to at most %d",
 	"module_fanout_avg":     "Reduce avg module fan-out from %.1f by consolidating related imports",
-	"circular_deps":         "Break %d circular dependencies by extracting shared interfaces",
+	"modules_in_cycles_pct": "Break up circular dependencies to lower the share of modules in them from %.1f%% to %.1f%%, for example by extracting shared interfaces",
 	"import_complexity_avg": "Simplify imports (avg %.1f per file) by reducing import count",
 	"dead_exports":          "Remove %.0f unused exported symbols to reduce API surface",
 	"test_to_code_ratio":    "Add tests to improve test-to-code ratio from %.2f to %.2f",
@@ -317,7 +317,7 @@ var displayNames = map[string]string{
 	"efferent_coupling_avg": "average efferent coupling",
 	"max_dir_depth":         "max directory depth",
 	"module_fanout_avg":     "average module fan-out",
-	"circular_deps":         "circular dependencies",
+	"modules_in_cycles_pct": "share of modules in cycles",
 	"import_complexity_avg": "average import complexity",
 	"dead_exports":          "dead exports",
 	"test_to_code_ratio":    "test-to-code ratio",
@@ -363,12 +363,10 @@ func buildAction(metricName string, currentValue, targetValue float64) string {
 		return fmt.Sprintf(tmpl, currentValue)
 	case "test_to_code_ratio":
 		return fmt.Sprintf(tmpl, currentValue, targetValue)
-	case "coverage_percent", "test_isolation":
+	case "coverage_percent", "test_isolation", "modules_in_cycles_pct":
 		return fmt.Sprintf(tmpl, currentValue, targetValue)
 	case "afferent_coupling_avg", "efferent_coupling_avg", "module_fanout_avg", "import_complexity_avg":
 		return fmt.Sprintf(tmpl, currentValue)
-	case "circular_deps":
-		return fmt.Sprintf(tmpl, int(currentValue))
 	case "assertion_density_avg":
 		return fmt.Sprintf(tmpl, currentValue)
 	case "test_file_ratio":

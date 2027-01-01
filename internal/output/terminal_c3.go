@@ -16,7 +16,8 @@ const (
 	c3DirDepthYellow    = 7
 	c3FanoutGreen       = 5.0
 	c3FanoutYellow      = 10.0
-	c3CircularDepsMax   = 2
+	c3InCyclesGreen     = 5.0  // percent, scores 8
+	c3InCyclesYellow    = 10.0 // percent, scores 6
 	c3DeadExportsGreen  = 5
 	c3DeadExportsYellow = 20
 )
@@ -44,9 +45,12 @@ func renderC3(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 	fo := colorForFloat(m.ModuleFanout.Avg, c3FanoutGreen, c3FanoutYellow)
 	fo.Fprintf(w, "  Avg module fanout:   %.1f\n", m.ModuleFanout.Avg)
 
-	circCount := len(m.CircularDeps)
-	cc := colorForInt(circCount, 0, c3CircularDepsMax)
-	cc.Fprintf(w, "  Circular deps:       %d\n", circCount)
+	if inCycles, pct, ok := m.ModulesInCycles(); ok {
+		cc := colorForFloat(pct, c3InCyclesGreen, c3InCyclesYellow)
+		cc.Fprintf(w, "  Modules in cycles:   %.1f%% (%d of %d)\n", pct, inCycles, m.ModuleCount)
+	} else {
+		fmt.Fprintln(w, "  Modules in cycles:   n/a")
+	}
 
 	deadCount := len(m.DeadExports)
 	dc := colorForInt(deadCount, c3DeadExportsGreen, c3DeadExportsYellow)
@@ -54,7 +58,7 @@ func renderC3(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 
 	// Verbose: coupling details + dead exports
 	if verbose {
-		if circCount > 0 {
+		if len(m.CircularDeps) > 0 {
 			fmt.Fprintln(w)
 			bold.Fprintln(w, "  Circular dependencies:")
 			for i, group := range m.CircularDeps {

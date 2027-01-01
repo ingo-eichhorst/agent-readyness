@@ -286,6 +286,7 @@ func TestFormatMetricValue(t *testing.T) {
 	}{
 		{"complexity_avg", 8.5, true, "8.5"},
 		{"duplication_rate", 15.3, true, "15.3%"},
+		{"modules_in_cycles_pct", 25, true, "25.0%"},
 		{"test_to_code_ratio", 0.45, true, "0.45"},
 		{"max_dir_depth", 5.0, true, "5"},
 		{"changelog_present", 1.0, true, "yes"},

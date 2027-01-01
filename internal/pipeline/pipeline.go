@@ -149,6 +149,16 @@ func (p *pipeline) SetReferenceDate(date time.Time) {
 	}
 }
 
+// SetGitLimit replaces the limits of C5 for git. The benchmark and the tests use it, so
+// that a busy machine does not change the result.
+func (p *pipeline) SetGitLimit(limit time.Duration) {
+	for _, a := range p.analyzers {
+		if c5, ok := a.(*analyzer.C5Analyzer); ok {
+			c5.SetGitLimit(limit)
+		}
+	}
+}
+
 // SetStatusWriter sets where warnings and notices go. By default they share the
 // report's writer, except with JSON output, where they go to stderr.
 func (p *pipeline) SetStatusWriter(w io.Writer) {

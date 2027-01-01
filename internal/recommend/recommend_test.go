@@ -2,6 +2,7 @@ package recommend
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/scoring"
@@ -23,13 +24,13 @@ func buildScoredResult(cfg *scoring.ScoringConfig) *types.ScoredResult {
 		{MetricName: "duplication_rate", RawValue: 10, Score: scoring.Interpolate(c1Cfg.Metrics[5].Breakpoints, 10), Weight: 0.15, Available: true},
 	}
 
-	// C3: max_dir_depth=4 (~7.0), module_fanout_avg=4 (~7.3), circular_deps=0 (10),
+	// C3: max_dir_depth=4 (~7.0), module_fanout_avg=4 (~7.3), modules_in_cycles_pct=0 (10),
 	// import_complexity_avg=3 (~7.0), dead_exports=8 (~7.6)
 	c3Cfg := cfg.Categories["C3"]
 	c3Sub := []types.SubScore{
 		{MetricName: "max_dir_depth", RawValue: 4, Score: scoring.Interpolate(c3Cfg.Metrics[0].Breakpoints, 4), Weight: 0.20, Available: true},
 		{MetricName: "module_fanout_avg", RawValue: 4, Score: scoring.Interpolate(c3Cfg.Metrics[1].Breakpoints, 4), Weight: 0.20, Available: true},
-		{MetricName: "circular_deps", RawValue: 0, Score: scoring.Interpolate(c3Cfg.Metrics[2].Breakpoints, 0), Weight: 0.25, Available: true},
+		{MetricName: "modules_in_cycles_pct", RawValue: 0, Score: scoring.Interpolate(c3Cfg.Metrics[2].Breakpoints, 0), Weight: 0.25, Available: true},
 		{MetricName: "import_complexity_avg", RawValue: 3, Score: scoring.Interpolate(c3Cfg.Metrics[3].Breakpoints, 3), Weight: 0.15, Available: true},
 		{MetricName: "dead_exports", RawValue: 8, Score: scoring.Interpolate(c3Cfg.Metrics[4].Breakpoints, 8), Weight: 0.20, Available: true},
 	}
@@ -341,6 +342,26 @@ func TestGenerate_SkipsUnavailableMetrics(t *testing.T) {
 		if rec.MetricName == "coverage_percent" {
 			t.Error("should not recommend unavailable metric coverage_percent")
 		}
+	}
+}
+
+func TestGenerate_ModulesInCycles(t *testing.T) {
+	cfg := scoring.DefaultConfig()
+	score := scoring.Interpolate(findMetric(getCategoryConfig(cfg, "C3"), "modules_in_cycles_pct").Breakpoints, 88)
+	recs := Generate(&types.ScoredResult{
+		Categories: []types.CategoryScore{{Name: "C3", Score: score, Weight: 0.2, SubScores: []types.SubScore{
+			{MetricName: "modules_in_cycles_pct", RawValue: 88, Score: score, Weight: 0.25, Available: true},
+		}}},
+		Composite: score,
+	}, cfg)
+	if len(recs) != 1 {
+		t.Fatalf("got %d recommendations, want 1", len(recs))
+	}
+	if want := "Improve share of modules in cycles from 88.0 to 20.0 -- "; !strings.HasPrefix(recs[0].Summary, want) {
+		t.Errorf("Summary = %q, want it to start with %q", recs[0].Summary, want)
+	}
+	if want := "from 88.0% to 20.0%"; !strings.Contains(recs[0].Action, want) || strings.Contains(recs[0].Action, "%!") {
+		t.Errorf("Action = %q, want it to contain %q", recs[0].Action, want)
 	}
 }
 

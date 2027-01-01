@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"testing"
+	"time"
 )
 
 func TestCheckClaudeCLI_Available(t *testing.T) {
@@ -232,10 +233,10 @@ func TestBuildTaskCommand_WithTools(t *testing.T) {
 }
 
 func TestClassifyExecError_Timeout(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 1)
-	cancel() // immediately cancel so ctx.Err() == DeadlineExceeded
-	// Drain to ensure DeadlineExceeded
-	<-ctx.Done()
+	// A deadline in the past has always expired. One that is about to pass can lose
+	// against cancel, and then the context counts as cancelled.
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
 
 	result := &taskResult{}
 	classifyExecError(result, ctx, fmt.Errorf("some err"), []byte("output"), 30)

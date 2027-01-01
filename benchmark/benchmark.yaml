@@ -167,7 +167,7 @@ repos:
     commit: "2.9.0.post0"
     size: small
     expected_quality: low
-    expected_score_range: [6, 7]
+    expected_score_range: [5, 7]
 
   - name: python-slugify
     language: python
@@ -210,7 +210,7 @@ repos:
     commit: "v3.24.2"
     size: medium
     expected_quality: high
-    expected_score_range: [6, 8]
+    expected_score_range: [5, 7]
 
   - name: kysely
     language: typescript
@@ -226,7 +226,7 @@ repos:
     commit: "v4.1.0"
     size: large
     expected_quality: high
-    expected_score_range: [5, 7]
+    expected_score_range: [6, 8]
 
   - name: ts-pattern
     language: typescript

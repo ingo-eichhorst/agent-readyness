@@ -9,6 +9,9 @@ import (
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
+// jsonVersion changes with the structure of the report. Version 4 added mmi.
+const jsonVersion = "4"
+
 // jsonReport is the top-level JSON output structure.
 type jsonReport struct {
 	Version         string               `json:"version"`
@@ -16,6 +19,7 @@ type jsonReport struct {
 	CompositeScore  float64              `json:"composite_score"`
 	Tier            string               `json:"tier"`
 	Categories      []jsonCategory       `json:"categories"`
+	MMI             *jsonMMI             `json:"mmi"`
 	Recommendations []jsonRecommendation `json:"recommendations"`
 	BadgeURL        string               `json:"badge_url,omitempty"`
 	BadgeMarkdown   string               `json:"badge_markdown,omitempty"`
@@ -67,8 +71,9 @@ type jsonRecommendation struct {
 // BuildJSONReport converts a ScoredResult and recommendations into a jsonReport.
 // The verbose parameter is deprecated; sub_scores are always included.
 // When includeBadge is true, badge URL and markdown are included.
-func BuildJSONReport(scored *types.ScoredResult, recs []recommend.Recommendation, verbose bool, includeBadge bool, meta *types.RepoMetadata) *jsonReport {
+func BuildJSONReport(scored *types.ScoredResult, recs []recommend.Recommendation, verbose bool, includeBadge bool, meta *types.RepoMetadata, mmi *types.MMIReport) *jsonReport {
 	report := initializejsonReport(scored)
+	report.MMI = buildMMI(mmi)
 	addRepoMetadata(report, meta)
 	buildCategories(report, scored.Categories)
 	buildRecommendations(report, recs)
@@ -78,7 +83,7 @@ func BuildJSONReport(scored *types.ScoredResult, recs []recommend.Recommendation
 
 func initializejsonReport(scored *types.ScoredResult) *jsonReport {
 	return &jsonReport{
-		Version:        "3",
+		Version:        jsonVersion,
 		CompositeScore: scored.Composite,
 		Tier:           scored.Tier,
 	}

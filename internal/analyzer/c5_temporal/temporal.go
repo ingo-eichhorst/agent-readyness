@@ -46,8 +46,8 @@ const (
 type C5Analyzer struct {
 	now           func() time.Time // wall clock, replaced in tests
 	referenceDate time.Time        // stands in for today's date when set
-	logTimeout    time.Duration    // limit for reading the history, shorter in tests
-	headTimeout   time.Duration    // limit for reading the date of HEAD, shorter in tests
+	logTimeout    time.Duration    // limit for reading the history, replaced in tests
+	headTimeout   time.Duration    // limit for reading the date of HEAD, replaced in tests
 }
 
 // NewC5Analyzer creates a C5Analyzer. No dependencies needed -- git-based analysis.
@@ -59,6 +59,12 @@ func NewC5Analyzer() *C5Analyzer {
 // pinned commit scores the same on every day. The zero time means today.
 func (a *C5Analyzer) SetReferenceDate(date time.Time) {
 	a.referenceDate = date
+}
+
+// SetGitLimit replaces both limits for git. The benchmark and the tests that compare results
+// raise them, because a busy machine that reaches a limit gives another result.
+func (a *C5Analyzer) SetGitLimit(limit time.Duration) {
+	a.logTimeout, a.headTimeout = limit, limit
 }
 
 // today returns the reference date if there is one, and the wall clock if not.

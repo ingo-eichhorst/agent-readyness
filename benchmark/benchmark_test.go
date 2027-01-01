@@ -57,6 +57,10 @@ type GoldenCategory struct {
 
 const scoreTolerance = 0.01
 
+// gitLimit replaces the limits of C5 for git. All repos are scanned at the same time, and
+// a scan that reaches a limit scores only a part of the history.
+const gitLimit = 5 * time.Minute
+
 func TestBenchmarkRepos(t *testing.T) {
 	flag.Parse()
 
@@ -327,6 +331,7 @@ func scanRepo(dir string, referenceDate time.Time) (*GoldenFile, error) {
 	p := pipeline.New(&buf, false, cfg, 0, true, nil)
 	p.DisableLLM()
 	p.SetReferenceDate(referenceDate)
+	p.SetGitLimit(gitLimit)
 
 	if err := p.Run(dir); err != nil {
 		return nil, fmt.Errorf("pipeline run: %w", err)

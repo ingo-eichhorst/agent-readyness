@@ -494,7 +494,7 @@ var metricDescriptions = map[string]metricDescription{
 		Brief:     "Average complexity of import statements. Dependency structure impacts maintainability (Sangal et al., 2005).",
 		Threshold: defaultExpandThreshold,
 		Detailed: `<h4>Definition</h4>
-<p>Measures the complexity of import patterns: deep submodule imports, aliased imports, re-exports, and barrel files. Higher scores indicate more complex import structures that are harder to trace and understand.</p>` + onlyGoNote + `
+<p>Measures how deep the imports within a module reach: the average number of folders between the module root and the imported package. An import of <code>internal/store/sql</code> counts 3. Higher values mean longer paths that are harder to trace and understand.</p>` + onlyGoNote + `
 
 <h4>Why It Matters for AI Agents</h4>
 <p>Complex import patterns obscure where code actually lives. Agents may struggle to locate the true source of an import, especially with re-exports and barrel files. Simpler imports create clearer dependency graphs that agents can navigate.</p>

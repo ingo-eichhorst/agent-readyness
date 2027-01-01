@@ -101,6 +101,9 @@ func TestRun_GoOnlyMetricsInJSON(t *testing.T) {
 	}{
 		{"Python", pythonPart, false, false},
 		{"TypeScript", typescriptPart, false, false},
+		// C1 is capped here. A recommendation counts as useful if it beats the cap, even for
+		// a metric without a value, so only its availability can keep it out.
+		{"Python with large files", map[string]string{"pyproject.toml": "", "big.py": strings.Repeat("x = 1\n", 1200)}, false, false},
 		{"Go", goPart, false, true},
 		{"Go and Python", joined(goPart, pythonPart), false, true},
 		{"Go that cannot be loaded and Python", joined(goPart, pythonPart), true, false},

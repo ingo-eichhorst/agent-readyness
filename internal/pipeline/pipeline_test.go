@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -205,67 +206,70 @@ func (e *errorAnalyzer) Analyze(_ []*types.AnalysisTarget) (*types.AnalysisResul
 	return nil, errors.New("test error")
 }
 
-// slowAnalyzer sleeps for a given duration then returns a result with the given category.
-type slowAnalyzer struct {
-	name     string
+// waitingAnalyzer returns its result only after all analyzers of the group have started.
+type waitingAnalyzer struct {
 	category string
-	delay    time.Duration
+	group    *startGroup
 }
 
-func (s *slowAnalyzer) Name() string { return s.name }
+// startGroup lets analyzers wait for each other.
+type startGroup struct {
+	missing sync.WaitGroup // analyzers that have not started
+	all     chan struct{}  // closed when none is missing
+}
 
-func (s *slowAnalyzer) Analyze(_ []*types.AnalysisTarget) (*types.AnalysisResult, error) {
-	time.Sleep(s.delay)
+// startLimit ends the wait, so that a sequential pipeline fails and does not hang. It counts
+// from the start of an analyzer, not of the scan, and has no influence on a parallel one.
+const startLimit = 30 * time.Second
+
+func (a *waitingAnalyzer) Name() string { return "waiting-" + a.category }
+
+func (a *waitingAnalyzer) Analyze(_ []*types.AnalysisTarget) (*types.AnalysisResult, error) {
+	a.group.missing.Done()
+	select {
+	case <-a.group.all:
+	case <-time.After(startLimit):
+		return nil, errors.New("the other analyzers did not start while this one was running")
+	}
 	return &types.AnalysisResult{
-		Name:     s.name,
-		Category: s.category,
+		Name:     a.Name(),
+		Category: a.category,
 		Metrics:  make(map[string]types.CategoryMetrics),
 	}, nil
 }
 
+// TestParallelAnalyzers checks that all analyzers run at the same time: none of them can
+// finish before the last one has started. It does not measure how long they take.
 func TestParallelAnalyzers(t *testing.T) {
 	root, err := filepath.Abs("../../testdata/valid-go-project")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var buf bytes.Buffer
+	var buf, status bytes.Buffer
 	p := New(&buf, false, nil, 0, false, nil)
 	p.DisableLLM()
+	p.SetStatusWriter(&status)
 
-	// Replace analyzers with slow mocks (each sleeps 200ms)
+	group := &startGroup{all: make(chan struct{})}
 	p.analyzers = []analyzerIface{
-		&slowAnalyzer{name: "slow-c6", category: "C6", delay: 200 * time.Millisecond},
-		&slowAnalyzer{name: "slow-c1", category: "C1", delay: 200 * time.Millisecond},
-		&slowAnalyzer{name: "slow-c3", category: "C3", delay: 200 * time.Millisecond},
+		&waitingAnalyzer{"C6", group},
+		&waitingAnalyzer{"C1", group},
+		&waitingAnalyzer{"C3", group},
 	}
+	group.missing.Add(len(p.analyzers))
+	go func() {
+		group.missing.Wait()
+		close(group.all)
+	}()
 
-	// First, measure baseline pipeline time without analyzers
-	var buf2 bytes.Buffer
-	baseline := New(&buf2, false, nil, 0, false, nil)
-	baseline.DisableLLM()
-	baseline.analyzers = []analyzerIface{} // no analyzers
-	baseStart := time.Now()
-	_ = baseline.Run(root) // ignore errors from empty analyzers
-	baselineTime := time.Since(baseStart)
-
-	start := time.Now()
 	if err := p.Run(root); err != nil {
 		t.Fatalf("Pipeline.Run() returned error: %v", err)
-	}
-	elapsed := time.Since(start)
-
-	// The analyzer portion should be ~200ms (parallel), not ~600ms (sequential).
-	// Total = baseline + analyzer_time. Sequential would add 600ms, parallel adds ~200ms.
-	analyzerTime := elapsed - baselineTime
-	// Allow generous margin: if parallel, analyzerTime < 400ms; if sequential, >= 600ms.
-	if analyzerTime > 500*time.Millisecond {
-		t.Errorf("expected parallel analyzer execution under 500ms, analyzer portion took %v (total=%v, baseline=%v)", analyzerTime, elapsed, baselineTime)
 	}
 
 	// Verify deterministic ordering: results should be sorted by category (C1, C3, C6)
 	if len(p.results) != 3 {
-		t.Fatalf("expected 3 results, got %d", len(p.results))
+		t.Fatalf("expected 3 results, got %d; status output:\n%s", len(p.results), status.String())
 	}
 	expectedOrder := []string{"C1", "C3", "C6"}
 	for i, want := range expectedOrder {
@@ -403,7 +407,6 @@ func TestGetCLIStatus(t *testing.T) {
 	_ = status.Available
 	_ = status.Version
 }
-
 
 func TestSetHTMLOutput(t *testing.T) {
 	var buf bytes.Buffer

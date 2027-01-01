@@ -33,12 +33,13 @@ const (
 	weightToPercent      = 100.0
 )
 
-//go:embed templates/report.html templates/styles.css
+//go:embed templates/report.html templates/mmi.html templates/styles.css
 var templateFS embed.FS
 
 // htmlGenerator generates HTML reports from scored results.
 type htmlGenerator struct {
 	tmpl *template.Template
+	mmi  *mmiView // nil if the report does not show the MMI
 }
 
 // htmlReportData holds all data for HTML report rendering.
@@ -53,6 +54,7 @@ type htmlReportData struct {
 	TrendChartSVG   template.HTML // Safe: we generate this
 	HasTrend        bool
 	Categories      []htmlCategory
+	MMI             *mmiView // nil if the report does not show it
 	Recommendations []htmlRecommendation
 	Citations       []citation
 	InlineCSS       template.CSS // Safe: from our template
@@ -125,12 +127,18 @@ func NewHTMLGenerator() (*htmlGenerator, error) {
 		"mul": func(a, b float64) float64 { return a * b },
 	}
 
-	tmpl, err := template.New("report.html").Funcs(funcMap).ParseFS(templateFS, "templates/report.html")
+	tmpl, err := template.New("report.html").Funcs(funcMap).ParseFS(templateFS, "templates/report.html", "templates/mmi.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse template: %w", err)
 	}
 
 	return &htmlGenerator{tmpl: tmpl}, nil
+}
+
+// SetMMI adds the Modularity Maturity Index to the reports. Without a call, or with nil, a
+// report does not mention it.
+func (g *htmlGenerator) SetMMI(report *types.MMIReport) {
+	g.mmi = buildMMIView(report)
 }
 
 // GenerateReport renders an HTML report to the provided writer.
@@ -148,6 +156,7 @@ func NewHTMLGenerator() (*htmlGenerator, error) {
 // - Per-metric trace modals (breakpoint interpolation details)
 // - Evidence tables (top offenders per metric)
 // - Improvement prompts (actionable suggestions with build commands)
+// - Modularity Maturity Index (only after SetMMI)
 func (g *htmlGenerator) GenerateReport(w io.Writer, scored *types.ScoredResult, recs []recommend.Recommendation, baseline *types.ScoredResult, trace *traceData) error {
 	// Load CSS
 	cssBytes, err := templateFS.ReadFile("templates/styles.css")
@@ -184,6 +193,7 @@ func (g *htmlGenerator) GenerateReport(w io.Writer, scored *types.ScoredResult, 
 		TrendChartSVG:   template.HTML(trendSVG), // Safe: we generated it
 		HasTrend:        baseline != nil && trendSVG != "",
 		Categories:      buildHTMLCategories(scored.Categories, researchCitations, trace),
+		MMI:             g.mmi,
 		Recommendations: buildHTMLRecommendations(recs),
 		Citations:       researchCitations,
 		InlineCSS:       template.CSS(string(cssBytes)), // Safe: from our template

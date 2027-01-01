@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `review` takes the answers `yes`, `partial` or `no` to the five questions that only people can answer, with names and a date. The JSON output shows both under `review`
   - `ignore_cycles` lists files whose cycles you accept. The JSON output shows the list and the cycles it leaves out under `ignored_cycles`
   - A mistake in the block ends the scan with an error, before the slow analyzers start: an unknown key, a file in two blocks, a block without files, or a name that does not exist. Unknown keys elsewhere in `.arsrc.yml` are still ignored
+- The terminal and the HTML report show the MMI if `.arsrc.yml` has an `architecture` block, or with `--verbose`. Without both, their content stays as it is (#94)
+  - The section has the value or the range, the criteria that have a score, and what is missing for a single value. `--verbose` adds the evidence in the terminal
+  - It says how many accepted cycles are left out, and who answered the questions and when
+  - `README.md` explains the index, the `architecture` block and the limits
 
 ### Changed
 - The `version` of the JSON output is `"4"` instead of `"3"`, because of the new `mmi` object. All other fields stay as they are

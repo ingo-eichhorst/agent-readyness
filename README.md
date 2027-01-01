@@ -358,6 +358,123 @@ Agent Readiness Score evaluates your codebase across **7 research-backed categor
 
 ---
 
+## 🏛️ Architecture Score (MMI)
+
+The **Modularity Maturity Index (MMI)** rates from 0 to 10 how well people can understand and change a codebase: modularity (45%), hierarchy (30%) and pattern consistency (25%), from 22 criteria. Carola Lilienthal is the author of the index, its criteria, weights and limits ([sources](#sources-of-the-mmi)). ARS calculates it next to the seven categories.
+
+- **It is not part of the composite score.** It changes no category score, no tier and no recommendation.
+- **Most projects get a range and not a single value.** ARS can measure 8 of the 22 criteria from the code alone, and they complete 25% of the weight. Nine more need a description of the intended architecture. Five are questions that only people can answer. A single value appears when every criterion that applies has a score. Until then the report shows the lowest and the highest possible value, and what is missing.
+- **Where you see it:** always in the JSON output (`mmi`). In the terminal and in the HTML report only if `.arsrc.yml` has an `architecture` block, or with `--verbose`. In the terminal, `--verbose` also names the files behind each criterion.
+
+```
+Architecture (MMI): between 3.9 and 8.2, 40% of the weight measured
+```
+
+| MMI | Meaning |
+|-----|---------|
+| **8 to 10** | Little technical debt |
+| **4 to 8** | Refactoring is needed |
+| **Below 4** | Replacing the system becomes an option |
+
+### Describe the intended architecture
+
+Put an `architecture` block into `.arsrc.yml` in the scanned folder, or into a file that you pass with `--config`. Every part is optional. Describe the architecture you want, not the one you find: layers that are derived from today's dependencies always get full points for their order (2.1.1).
+
+```yaml
+version: 1
+architecture:
+  layers:                     # top to bottom: a layer may use every layer below it
+    - {name: entry, match: ["/cmd/**"]}
+    - {name: domain, match: ["/internal/orders/**", "/internal/billing/**"]}
+    - {name: storage, match: ["/internal/db/**"]}
+  modules:                    # a module may use only the modules it lists under uses
+    - name: orders
+      match: ["/internal/orders/**"]
+      uses: [billing]
+      interface: ["/internal/orders/api.go"]    # the files that others may use
+    - name: billing
+      match: ["/internal/billing/**"]
+      uses: []
+      interface: ["/internal/billing/api.go"]
+  patterns:                   # same fields as modules
+    - {name: repository, match: ["/internal/**/*_repo.go"], uses: []}
+  ignore_cycles: ["/internal/db/model/**"]      # files whose cycles you accept
+  review:                     # yes (10 points), partial (5) or no (0)
+    clear_responsibilities: partial             # 1.1.5
+    folders_mirror_architecture: yes            # 1.1.6
+    interfaces_visible: no                      # 1.2.2
+    patterns_visible: yes                       # 3.3
+    domain_and_technical_separate: partial      # 3.4
+    reviewed_by: [Ada, Grace]
+    reviewed_at: 2026-12-30
+```
+
+**Path patterns**
+
+- A pattern starts with `/`, the scanned folder. `*` and `?` stay inside one name. `**` stands for any number of folders, so `/cmd/**` is everything in `cmd`.
+- Ranges such as `[a-z]` are not supported. For a folder called `[slug]`, write `'/app/\[slug\]/**'` in single quotes: in double quotes, YAML does not accept the `\`.
+- `**` inside a name is not supported. Write `/a/**/*.py` and not `/a/**.py`.
+
+**Rules**
+
+- A mistake ends the scan with an error: an unknown key in the block, a file in two layers (or two modules, or two patterns), a block without a source file, an `interface` that matches none of its own files, or a name under `uses` that does not exist.
+- **Interfaces (1.2.1):** the criterion needs at least one `interface`. As soon as one module has it, 1.2.1 stays missing until every module that others use has one. Otherwise one tidy module would speak for all of them. Layers can have an `interface` too, and the same rule applies to them. If only the modules have interfaces, 1.2.1 is about modules only, and the other way round. The `interface` of a pattern counts in 3.2.
+- **Accepted cycles:** `ignore_cycles` leaves a cycle out only if the list covers all files of all its members. A cycle that reaches further counts in full. A Go type is a member with the file that declares it, a package with every file in its folder. The report says next to the score how many cycles are left out. One loop can count twice there, as a cycle of classes and as a cycle of packages.
+- **Review:** the book has two people answer together and then discuss the result in a larger group. The report shows who answered and when.
+
+<details>
+<summary><strong>All 22 criteria and how ARS measures them</strong></summary>
+
+| ID | What it rates | Needs |
+|----|---------------|-------|
+| 1.1.1 | Share of lines that belong to a module | `modules` |
+| 1.1.2 | Share of lines that belong to a layer | `layers` |
+| 1.1.3 | Balance of the module sizes: (largest / smallest) / number of modules | `modules` |
+| 1.1.4 | The same for layers | `layers` |
+| 1.1.5 | Modules, layers, packages and classes each have one clear job | `review` |
+| 1.1.6 | Folders or projects mirror the layers and modules | `review` |
+| 1.2.1 | Share of relations that bypass the interface of a module or layer | `interface` |
+| 1.2.2 | Interfaces are visible in the folders or projects | `review` |
+| 1.3.1 | Share of lines in large classes (files over 1,000 lines) | Code |
+| 1.3.2 | Share of lines in long methods (over 50 lines) | Code |
+| 1.3.3 | Share of classes in large packages (over 40 classes in one folder) | Code |
+| 1.3.4 | Share of methods with a cyclomatic complexity over 20 | Code |
+| 2.1.1 | Share of relations that break the order of the layers | `layers` |
+| 2.1.2 | Share of relations that break the rules between modules | `modules` |
+| 2.2.1 | Share of classes in cycles | Code |
+| 2.2.2 | Share of packages in cycles | Code |
+| 2.2.3 | Number of classes in the largest cycle | Code |
+| 2.2.4 | Number of packages in the largest cycle | Code |
+| 3.1 | Share of lines that belong to a named pattern | `patterns` |
+| 3.2 | Share of relations that break the rules between patterns | `patterns` |
+| 3.3 | Patterns are visible in names, types or annotations | `review` |
+| 3.4 | Domain code and technical code are separate | `review` |
+
+The book leaves some definitions open. These are the choices of ARS:
+
+- **Large, long and complex (1.3):** the book measures a large class per file, from 1,000 lines on. For the others it gives a range: 40 to 50 executable lines for a method, 5 to 40 classes for a package, and a maximum complexity somewhere between 10 and 20. ARS takes the upper end and counts comments and blank lines too.
+- **Classes and packages per cycle (2.2.3, 2.2.4):** the largest cycle, not the average.
+- **Class:** in Go a named type with its methods, in Python and TypeScript a file. Cycles between free Go functions are therefore invisible.
+- **Package:** a folder.
+- **Relation:** a file that uses a file of another module, layer or pattern. Uses inside a block do not count.
+- **Does not apply:** a share of nothing, or the balance of a single module, leaves the average of its section. If nothing in a section applies, there is no single value.
+
+</details>
+
+### Limits
+
+- **The MMI was built for people.** It rests on how people remember and group things. It is plausible that it also says how well coding agents work, but nobody has shown it.
+- **It was built for other languages.** The 22 systems compared in the book are written in Java, C#, C++ and PHP. Using its limits for Go, Python and TypeScript is a transfer. For example, the Go compiler forbids package cycles, so a Go project always gets full points for 2.2.2 and 2.2.4.
+- **A model can be fitted to the code.** The score is only as honest as the description of the architecture and the answers of the reviewers.
+- **Ranges do not rank projects.** Without an `architecture` block the range is at least 7.5 points wide. Compare the sections instead.
+
+### Sources of the MMI
+
+- Carola Lilienthal, [*Langlebige Software-Architekturen*](https://www.oreilly.com/library/view/langlebige-software-architekturen-4th/9781098169091/), 4th edition, dpunkt.verlag, 2024. Chapter 11 has the index, chapters 6 to 10 have the definitions.
+- Carola Lilienthal, ["Improve Your Architecture with the Modularity Maturity Index"](https://www.oreilly.com/library/view/software-architecture-metrics/9781098112226/ch04.html), chapter 4 in *Software Architecture Metrics*, O'Reilly, 2022. The same weights and limits, in English.
+
+---
+
 ## Documentation
 
 - **[RESEARCH.md](RESEARCH.md)** - Detailed academic evidence and citations

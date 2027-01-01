@@ -52,6 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lock files no longer count in the five metrics of C5, because a tool writes them. Scores can move in both directions (#77)
   - Left out in any folder, by exact name: `go.sum`, `go.work.sum`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `deno.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pdm.lock`, `Cargo.lock`, `composer.lock` and `Gemfile.lock`. Files that people edit, such as `go.mod` or `package.json`, still count
   - A commit that changes only lock files does not count for the churn rate. It stays in "Total commits", and the staleness of a repository still counts from its last commit, whatever that changes
+- C4 finds the README, the changelog and the contribution guide under all usual names. Before, it missed files such as `README.rst`, `CHANGES.rst`, `NEWS` and `CONTRIBUTING.rst`, and looked for code examples only in `README.md`. C4 rises for projects that use them (#77)
+  - Upper and lower case do not matter. The endings are `.md`, `.markdown`, `.rst`, `.adoc`, `.txt` and none, the folders are the root, `.github/` and `docs/`. A changelog can also be called `CHANGES`, `HISTORY`, `NEWS` or `RELEASES`
+  - If there are several READMEs, the longest counts. Translations such as `README.ru.md` are not read
+  - Code examples count in reStructuredText (literal blocks, `code-block`, `code` and doctest lines) and in AsciiDoc (`[source]` blocks) too
+  - In `.rst` and `.adoc`, markup does not count as words. Markdown is counted as before
+  - Only regular files inside the scanned folder count, and only the first 1 MiB of a README. A folder called `CHANGELOG` or a symlink that leads out of the scanned folder no longer counts
 - The search for duplicated code (C1) no longer compares every pair of equal blocks, which took minutes and more than 10 GB of memory on large repositories such as wazero. The duplication rate and its evidence stay the same
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - `--json` no longer fails with "unsupported value: NaN" in these cases:

@@ -1,10 +1,13 @@
 package c3
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
 	"github.com/ingo-eichhorst/agent-readyness/internal/discovery"
@@ -209,6 +212,11 @@ func TestPyBuildImportGraph_Resolution(t *testing.T) {
 			map[string][]string{"pkg.a": {"pkg", "pkg.b"}},
 		},
 		{
+			"spaces around the dots",
+			project{"pkg/a.py": "from . b import f\nfrom pkg . c import g\n", "pkg/b.py": "", "pkg/c.py": ""},
+			map[string][]string{"pkg.a": {"pkg.b", "pkg.c"}},
+		},
+		{
 			"wildcard means the package",
 			project{"pkg/__init__.py": "", "pkg/b.py": "", "main.py": "from pkg import *\n"},
 			map[string][]string{"main": {"pkg"}},
@@ -288,6 +296,14 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 			map[string][]string{"a": {"lib", "lib/one", "x/two", "types/three"}},
 		},
 		{
+			"of two patterns that fit equally well the first in the file wins",
+			project{
+				"tsconfig.json": `{"compilerOptions": {"paths": {"*.gen": ["./gen/*"], "*": ["./src/*"]}}}`,
+				"a.ts":          "import 'x.gen'\n", "gen/x.ts": "", "src/x.gen.ts": "",
+			},
+			map[string][]string{"a": {"gen/x"}},
+		},
+		{
 			"paths start at baseUrl, and baseUrl alone is enough",
 			project{
 				"tsconfig.json": `{"compilerOptions": {"baseUrl": "./src", "paths": {"~/*": ["util/*"]}}}`,
@@ -323,6 +339,25 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 			map[string][]string{"a": {"two/b"}},
 		},
 		{
+			"extends: the name is tried as it is before .json is added",
+			project{
+				"base.jsonc":    `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+				"tsconfig.json": `{"extends": "./base.jsonc"}`,
+				"a.ts":          "import '@/b'\n", "src/b.ts": "",
+			},
+			map[string][]string{"a": {"src/b"}},
+		},
+		{
+			"extends: an empty paths removes the inherited aliases, null keeps them",
+			project{
+				"base.json":         `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+				"one/tsconfig.json": `{"extends": "../base.json", "compilerOptions": {"paths": {}}}`,
+				"two/tsconfig.json": `{"extends": "../base.json", "compilerOptions": {"paths": null}}`,
+				"one/a.ts":          "import '@/b'\n", "two/a.ts": "import '@/b'\n", "src/b.ts": "",
+			},
+			map[string][]string{"two/a": {"src/b"}},
+		},
+		{
 			"extends: configs that extend each other end",
 			project{
 				"tsconfig.json": `{"extends": "./other.json", "compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
@@ -355,6 +390,34 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 				t.Errorf("imports = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestTSConfigs_LargeFile checks that a config that is too large is left out, and that
+// a large one within the limit is read once and not again for every import.
+func TestTSConfigs_LargeFile(t *testing.T) {
+	entries := make([]string, 0, 50_000)
+	for i := range cap(entries) {
+		entries = append(entries, fmt.Sprintf(`"p%05d/*":["x"]`, i))
+	}
+	config := `{"compilerOptions": {"paths": {"@/*": ["./*"], ` + strings.Join(entries, ",") + `}}}`
+	if len(config) > maxTSConfigBytes {
+		t.Fatalf("config has %d bytes, want it within the limit", len(config))
+	}
+	imports := strings.Repeat("import 'third-party'\n", 500) + "import '@/b'\n"
+
+	files := project{"tsconfig.json": config, "a.ts": imports, "b.ts": ""}
+	start := time.Now()
+	if got, want := files.imports(t), map[string][]string{"a": {"b"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("imports = %v, want %v", got, want)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Errorf("building the graph took %v", elapsed)
+	}
+
+	files["tsconfig.json"] += strings.Repeat(" ", maxTSConfigBytes)
+	if got := files.imports(t); len(got) != 0 {
+		t.Errorf("imports = %v, want no aliases from a file over the limit", got)
 	}
 }
 

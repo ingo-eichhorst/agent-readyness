@@ -3,20 +3,27 @@ package c3
 import (
 	"bytes"
 	"encoding/json"
-	"maps"
+	"errors"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
+)
+
+// Limits for config files. The scanned repository is not trusted, and every import
+// is compared with every pattern. Real files stay far below both.
+const (
+	maxTSConfigBytes  = 1 << 20
+	maxTargetsPerPath = 50
 )
 
 // tsAliases is what a tsconfig.json says about imports that do not start with a dot.
 // Folders are absolute, because a config may extend one outside the scanned root.
 type tsAliases struct {
-	baseURL  string              // folder of compilerOptions.baseUrl, "" if not set
-	paths    map[string][]string // compilerOptions.paths: pattern -> targets
-	pathsDir string              // folder of the config that declares paths
+	baseURL  string   // folder of compilerOptions.baseUrl, "" if not set
+	paths    *tsPaths // compilerOptions.paths, nil if not set
+	pathsDir string   // folder of the config that declares paths
 }
 
 // tsConfigs finds and reads the tsconfig.json files of a project.
@@ -51,7 +58,7 @@ func (c *tsConfigs) candidates(dir, importPath string) []string {
 	aliases := c.forDir(dir)
 
 	var found []string
-	if targets, wildcard, ok := matchTSPaths(aliases.paths, importPath); ok {
+	if targets, wildcard, ok := aliases.paths.match(importPath); ok {
 		// A matching pattern is final: TypeScript does not try baseUrl after it.
 		base := aliases.baseURL
 		if base == "" {
@@ -92,22 +99,22 @@ func (c *tsConfigs) load(file string) (aliases tsAliases, ok bool) {
 	if aliases, seen := c.byFile[file]; seen {
 		return aliases, true
 	}
-	// Only regular files: a repository can hold a symlink to an endless device.
+	// Only regular files: opening a symlink to a pipe or device could block forever.
 	info, err := os.Stat(file)
 	if err != nil || !info.Mode().IsRegular() {
 		return tsAliases{}, false
 	}
 	c.byFile[file] = tsAliases{} // ends the recursion if configs extend each other
 
-	data, err := os.ReadFile(file)
+	data, err := readLimited(file, maxTSConfigBytes)
 	if err != nil {
 		return tsAliases{}, true
 	}
 	var config struct {
 		Extends         stringOrList `json:"extends"`
 		CompilerOptions struct {
-			BaseURL string              `json:"baseUrl"`
-			Paths   map[string][]string `json:"paths"`
+			BaseURL string   `json:"baseUrl"`
+			Paths   *tsPaths `json:"paths"`
 		} `json:"compilerOptions"`
 	}
 	if err := json.Unmarshal(jsonWithoutComments(data), &config); err != nil {
@@ -116,7 +123,7 @@ func (c *tsConfigs) load(file string) (aliases tsAliases, ok bool) {
 
 	dir := filepath.Dir(file)
 	for _, reference := range config.Extends {
-		if base, ok := c.load(extendedTSConfig(dir, reference)); ok {
+		if base, ok := c.loadExtended(dir, reference); ok {
 			aliases.override(base)
 		}
 	}
@@ -141,16 +148,33 @@ func (a *tsAliases) override(later tsAliases) {
 	}
 }
 
-// extendedTSConfig returns the file that an extends entry names, or "" for a package.
-func extendedTSConfig(dir, reference string) string {
+// loadExtended reads the config that an extends entry names. Like TypeScript, it tries
+// the name as it is before it adds ".json". Packages are not looked up.
+func (c *tsConfigs) loadExtended(dir, reference string) (aliases tsAliases, ok bool) {
 	isPath := strings.HasPrefix(reference, "./") || strings.HasPrefix(reference, "../") || filepath.IsAbs(reference)
 	if !isPath {
-		return ""
+		return tsAliases{}, false
 	}
-	if !strings.HasSuffix(reference, ".json") {
-		reference += ".json"
+	file := resolveFrom(dir, reference)
+	if aliases, ok := c.load(file); ok || strings.HasSuffix(file, ".json") {
+		return aliases, ok
 	}
-	return resolveFrom(dir, reference)
+	return c.load(file + ".json")
+}
+
+// readLimited reads a file, or fails if it is larger than limit. It does not trust
+// the size that the file system reports, which is 0 for some special files.
+func readLimited(file string, limit int64) ([]byte, error) {
+	source, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	data, err := io.ReadAll(io.LimitReader(source, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = errors.New("file too large")
+	}
+	return data, err
 }
 
 // resolveFrom joins a path from a config with a folder, unless it is absolute already.
@@ -161,22 +185,66 @@ func resolveFrom(dir, name string) string {
 	return filepath.Join(dir, name)
 }
 
-// matchTSPaths finds the targets for an import: an exact entry first, then the pattern
-// with the longest text before the "*". wildcard is the part that the "*" stands for.
-func matchTSPaths(paths map[string][]string, importPath string) (targets []string, wildcard string, ok bool) {
-	if targets, ok := paths[importPath]; ok {
+// tsPaths is compilerOptions.paths, split into names and patterns with a "*".
+// Patterns keep the order of the file, because TypeScript takes the first one if two
+// fit equally well.
+type tsPaths struct {
+	exact    map[string][]string
+	patterns []tsPattern
+}
+
+// tsPattern is an entry like "@/*": the text before and after the "*", and its targets.
+type tsPattern struct {
+	prefix, suffix string
+	targets        []string
+}
+
+// UnmarshalJSON reads the object entry by entry, since a Go map loses their order.
+func (p *tsPaths) UnmarshalJSON(data []byte) error {
+	p.exact = make(map[string][]string)
+	entries := json.NewDecoder(bytes.NewReader(data))
+	if start, err := entries.Token(); err != nil || start != json.Delim('{') {
+		return errors.New("paths is not an object")
+	}
+	for entries.More() {
+		key, err := entries.Token()
+		if err != nil {
+			return err
+		}
+		var targets []string
+		if err := entries.Decode(&targets); err != nil {
+			return err
+		}
+		targets = targets[:min(len(targets), maxTargetsPerPath)]
+
+		name, _ := key.(string)
+		if prefix, suffix, isPattern := strings.Cut(name, "*"); isPattern {
+			p.patterns = append(p.patterns, tsPattern{prefix, suffix, targets})
+		} else {
+			p.exact[name] = targets
+		}
+	}
+	return nil
+}
+
+// match finds the targets for an import: an exact entry first, then the pattern with
+// the longest text before the "*". wildcard is the part that the "*" stands for.
+func (p *tsPaths) match(importPath string) (targets []string, wildcard string, ok bool) {
+	if p == nil {
+		return nil, "", false
+	}
+	if targets, ok := p.exact[importPath]; ok {
 		return targets, "", true
 	}
 	longest := -1
-	for _, pattern := range slices.Sorted(maps.Keys(paths)) {
-		prefix, suffix, isPattern := strings.Cut(pattern, "*")
-		if !isPattern || len(prefix) <= longest || len(importPath) < len(prefix)+len(suffix) ||
-			!strings.HasPrefix(importPath, prefix) || !strings.HasSuffix(importPath, suffix) {
+	for _, pattern := range p.patterns {
+		if len(pattern.prefix) <= longest || len(importPath) < len(pattern.prefix)+len(pattern.suffix) ||
+			!strings.HasPrefix(importPath, pattern.prefix) || !strings.HasSuffix(importPath, pattern.suffix) {
 			continue
 		}
-		longest = len(prefix)
-		targets, ok = paths[pattern], true
-		wildcard = importPath[len(prefix) : len(importPath)-len(suffix)]
+		longest = len(pattern.prefix)
+		targets, ok = pattern.targets, true
+		wildcard = importPath[len(pattern.prefix) : len(importPath)-len(pattern.suffix)]
 	}
 	return targets, wildcard, ok
 }

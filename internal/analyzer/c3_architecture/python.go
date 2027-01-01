@@ -123,7 +123,8 @@ func pyExtractImportFromStatement(node *tree_sitter.Node, content []byte, fromFi
 	if modNode == nil {
 		return nil
 	}
-	modName := shared.NodeText(modNode, content)
+	// Python allows spaces around the dots, as in "from . core import load".
+	modName := strings.Join(strings.Fields(shared.NodeText(modNode, content)), "")
 	if strings.HasPrefix(modName, ".") {
 		resolved, ok := pyResolveRelativeImport(fromFile, modName)
 		if !ok {

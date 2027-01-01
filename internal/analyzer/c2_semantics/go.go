@@ -118,14 +118,23 @@ type anyUsageResult struct {
 	safetyPercent float64 // 100 - anyUsagePercent
 }
 
-// analyzeAnyUsage counts interface{}/any usage across all source packages.
+// analyzeAnyUsage counts interface{}/any usage across all source packages, except as a type
+// constraint: [T any] accepts every type, but the compiler still knows which one it is.
 func analyzeAnyUsage(pkgs []*parser.ParsedPackage) anyUsageResult {
 	var result anyUsageResult
 
 	for _, pkg := range pkgs {
 		for _, f := range pkg.Syntax {
+			constraints := make(map[ast.Node]bool)
 			ast.Inspect(f, func(n ast.Node) bool {
+				if constraints[n] {
+					return true
+				}
 				switch node := n.(type) {
+				case *ast.FuncType:
+					addConstraints(node.TypeParams, constraints)
+				case *ast.TypeSpec:
+					addConstraints(node.TypeParams, constraints)
 				case *ast.InterfaceType:
 					result.totalTypeRefs++
 					// Empty interface: Methods.List is nil or empty
@@ -157,6 +166,35 @@ func analyzeAnyUsage(pkgs []*parser.ParsedPackage) anyUsageResult {
 	}
 
 	return result
+}
+
+// addConstraints adds the constraints of a list of type parameters, with the parts of a
+// union and what an interface embeds. Other types inside a constraint are not added:
+// []any in [S ~[]any] is a slice of any.
+func addConstraints(typeParams *ast.FieldList, constraints map[ast.Node]bool) {
+	if typeParams == nil {
+		return
+	}
+	for _, field := range typeParams.List {
+		addConstraint(field.Type, constraints)
+	}
+}
+
+func addConstraint(constraint ast.Expr, constraints map[ast.Node]bool) {
+	constraints[constraint] = true
+	switch node := constraint.(type) {
+	case *ast.ParenExpr:
+		addConstraint(node.X, constraints)
+	case *ast.BinaryExpr: // a | b
+		addConstraint(node.X, constraints)
+		addConstraint(node.Y, constraints)
+	case *ast.InterfaceType:
+		for _, element := range node.Methods.List {
+			if len(element.Names) == 0 { // not a method
+				addConstraint(element.Type, constraints)
+			}
+		}
+	}
 }
 
 // namingResult holds naming consistency analysis results.

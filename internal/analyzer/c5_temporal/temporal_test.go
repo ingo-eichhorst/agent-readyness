@@ -76,7 +76,7 @@ func TestC5Analyzer_NoGitDir(t *testing.T) {
 
 func TestC5Analyzer_Category(t *testing.T) {
 	root := findProjectRoot(t)
-	a := NewC5Analyzer()
+	a := patientAnalyzer()
 	result, err := a.Analyze(makeTarget(root))
 	if err != nil {
 		t.Fatalf("Analyze returned error: %v", err)
@@ -97,7 +97,7 @@ func TestC5Analyzer_Category(t *testing.T) {
 
 func TestC5Analyzer_RealRepo(t *testing.T) {
 	root := findProjectRoot(t)
-	a := NewC5Analyzer()
+	a := patientAnalyzer()
 	result, err := a.Analyze(makeTarget(root))
 	if err != nil {
 		t.Fatalf("Analyze returned error: %v", err)
@@ -130,7 +130,7 @@ func TestC5Analyzer_RealRepo(t *testing.T) {
 
 func TestC5Analyzer_RealRepo_MetricRanges(t *testing.T) {
 	root := findProjectRoot(t)
-	a := NewC5Analyzer()
+	a := patientAnalyzer()
 	result, err := a.Analyze(makeTarget(root))
 	if err != nil {
 		t.Fatalf("Analyze returned error: %v", err)
@@ -247,7 +247,7 @@ func initRepo(t *testing.T, committed time.Time) string {
 // stalenessOn returns the staleness that a scan reports on the given day.
 func stalenessOn(t *testing.T, dir string, day, referenceDate time.Time) float64 {
 	t.Helper()
-	a := NewC5Analyzer()
+	a := patientAnalyzer()
 	a.now = func() time.Time { return day }
 	a.SetReferenceDate(referenceDate)
 	result, err := a.Analyze(makeTarget(dir))

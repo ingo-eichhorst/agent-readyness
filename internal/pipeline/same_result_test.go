@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,10 @@ import (
 )
 
 const sameResultRuns = 20
+
+// gitLimit replaces the limits of C5. A busy machine can reach those, and then the scan
+// uses today's date or a part of the history, which differs from the other runs.
+const gitLimit = 2 * time.Minute
 
 // The same files give the same bytes in every run. The fixtures are full of ties
 // (blocks of the same length, files with the same history), because a tie is where
@@ -40,6 +45,31 @@ func TestRun_SameResultInEveryRun(t *testing.T) {
 	}
 }
 
+// The limit must reach both git commands of C5. None of them can start with a limit of 0.
+func TestSetGitLimit(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"a.py": "x = 1\n"})
+	gitAt(t, dir, 1, "init", "-q")
+	gitAt(t, dir, 1, "add", ".")
+	gitAt(t, dir, 1, "commit", "-q", "-m", "first")
+
+	var status bytes.Buffer
+	p := New(io.Discard, false, nil, 0, true, nil)
+	p.DisableLLM()
+	p.SetStatusWriter(&status)
+	p.SetGitLimit(0)
+	if err := p.Run(dir); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, want := range []string{
+		"the date of the last commit was not read within 0 seconds",
+		"the git history was not read completely within 0 seconds",
+	} {
+		if !strings.Contains(status.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, status.String())
+		}
+	}
+}
+
 // scanOnce runs the whole pipeline without LLM and returns what it prints. The
 // terminal output is the verbose one, which contains the normal one. The reference
 // date keeps a run over midnight from failing the test.
@@ -49,6 +79,7 @@ func scanOnce(t *testing.T, dir string, jsonOutput bool) string {
 	p := New(&out, !jsonOutput, nil, 0, jsonOutput, nil)
 	p.DisableLLM()
 	p.SetReferenceDate(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	p.SetGitLimit(gitLimit)
 	if err := p.Run(dir); err != nil {
 		t.Fatalf("Run: %v", err)
 	}

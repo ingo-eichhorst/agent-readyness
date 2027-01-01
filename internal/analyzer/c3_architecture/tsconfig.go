@@ -4,19 +4,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
 )
 
-// Limits for config files. The scanned repository is not trusted, and every import
-// is compared with every pattern. Real files stay far below both.
-const (
-	maxTSConfigBytes  = 1 << 20
-	maxTargetsPerPath = 50
-)
+// maxTargetsPerPath is a limit for config files. The scanned repository is not trusted,
+// and every import is compared with every pattern. Real files stay far below it.
+const maxTargetsPerPath = 50
 
 // tsAliases is what a tsconfig.json says about imports that do not start with a dot.
 // Folders are absolute, because a config may extend one outside the scanned root.
@@ -74,10 +71,10 @@ func (c *tsConfigs) candidates(file, importPath string) []string {
 			base = aliases.pathsDir
 		}
 		for _, target := range targets {
-			found = append(found, resolveFrom(base, strings.Replace(target, "*", wildcard, 1)))
+			found = append(found, shared.ResolveFrom(base, strings.Replace(target, "*", wildcard, 1)))
 		}
 	} else if aliases.baseURL != "" {
-		found = append(found, resolveFrom(aliases.baseURL, importPath))
+		found = append(found, shared.ResolveFrom(aliases.baseURL, importPath))
 	}
 
 	var relative []string
@@ -108,29 +105,33 @@ func (c *tsConfigs) nearest(dir string) *tsConfig {
 // load reads a config file and everything it extends. It returns nil if there is no such
 // file. A file that cannot be parsed still counts as the config of its folder.
 func (c *tsConfigs) load(file string) *tsConfig {
+	left := shared.MaxExtendedTSConfigs
+	return c.loadWithin(&left, file)
+}
+
+// loadWithin is load for a config that may read as many files as left says.
+func (c *tsConfigs) loadWithin(left *int, file string) *tsConfig {
 	if loaded, seen := c.byFile[file]; seen {
 		return loaded
 	}
-	// Only regular files: opening a symlink to a pipe or device could block forever.
-	info, err := os.Stat(file)
-	if err != nil || !info.Mode().IsRegular() {
+	if *left == 0 {
+		return nil
+	}
+	*left--
+	data, found := shared.ReadTSConfig(file)
+	if !found {
 		c.byFile[file] = nil
 		return nil
 	}
 	c.byFile[file] = &tsConfig{} // ends the recursion if configs extend each other
 
-	data, err := readLimited(file, maxTSConfigBytes)
-	if err != nil {
-		return c.byFile[file]
-	}
 	var config struct {
-		Extends         stringOrList `json:"extends"`
+		Extends         shared.StringOrList `json:"extends"`
 		CompilerOptions struct {
 			BaseURL string   `json:"baseUrl"`
 			Paths   *tsPaths `json:"paths"`
 		} `json:"compilerOptions"`
 	}
-	data = jsonWithoutComments(data)
 	if err := json.Unmarshal(data, &config); err != nil {
 		return c.byFile[file]
 	}
@@ -138,14 +139,14 @@ func (c *tsConfigs) load(file string) *tsConfig {
 	dir := filepath.Dir(file)
 	loaded := &tsConfig{}
 	for _, reference := range config.Extends {
-		if base := c.loadExtended(dir, reference); base != nil {
+		if base := c.loadWithin(left, shared.ExtendedTSConfig(dir, reference)); base != nil {
 			loaded.aliases.override(base.aliases)
 			loaded.files.override(base.files)
 		}
 	}
 	own := tsAliases{paths: config.CompilerOptions.Paths, pathsDir: dir}
 	if config.CompilerOptions.BaseURL != "" {
-		own.baseURL = resolveFrom(dir, config.CompilerOptions.BaseURL)
+		own.baseURL = shared.ResolveFrom(dir, config.CompilerOptions.BaseURL)
 	}
 	loaded.aliases.override(own)
 	loaded.readProject(dir, data)
@@ -163,44 +164,6 @@ func (a *tsAliases) override(later tsAliases) {
 	if later.paths != nil {
 		a.paths, a.pathsDir = later.paths, later.pathsDir
 	}
-}
-
-// loadExtended reads the config that an extends entry names. Like TypeScript, it tries
-// the name as it is before it adds ".json". Packages are not looked up. It returns nil
-// if there is no such config.
-func (c *tsConfigs) loadExtended(dir, reference string) *tsConfig {
-	isPath := strings.HasPrefix(reference, "./") || strings.HasPrefix(reference, "../") || filepath.IsAbs(reference)
-	if !isPath {
-		return nil
-	}
-	file := resolveFrom(dir, reference)
-	if base := c.load(file); base != nil || strings.HasSuffix(file, ".json") {
-		return base
-	}
-	return c.load(file + ".json")
-}
-
-// readLimited reads a file, or fails if it is larger than limit. It does not trust
-// the size that the file system reports, which is 0 for some special files.
-func readLimited(file string, limit int64) ([]byte, error) {
-	source, err := os.Open(file)
-	if err != nil {
-		return nil, err
-	}
-	defer source.Close()
-	data, err := io.ReadAll(io.LimitReader(source, limit+1))
-	if err == nil && int64(len(data)) > limit {
-		err = errors.New("file too large")
-	}
-	return data, err
-}
-
-// resolveFrom joins a path from a config with a folder, unless it is absolute already.
-func resolveFrom(dir, name string) string {
-	if filepath.IsAbs(name) {
-		return filepath.Clean(name)
-	}
-	return filepath.Join(dir, name)
 }
 
 // tsPaths is compilerOptions.paths, split into names and patterns with a "*".
@@ -265,67 +228,4 @@ func (p *tsPaths) match(importPath string) (targets []string, wildcard string, o
 		wildcard = importPath[len(pattern.prefix) : len(importPath)-len(pattern.suffix)]
 	}
 	return targets, wildcard, ok
-}
-
-// stringOrList accepts "a" and ["a", "b"], the two forms of extends.
-type stringOrList []string
-
-func (s *stringOrList) UnmarshalJSON(data []byte) error {
-	var single string
-	if err := json.Unmarshal(data, &single); err == nil {
-		*s = stringOrList{single}
-		return nil
-	}
-	return json.Unmarshal(data, (*[]string)(s))
-}
-
-// jsonWithoutComments turns the JSON dialect of tsconfig.json into plain JSON: it drops
-// comments, trailing commas and a byte order mark. Strings stay as they are, which
-// matters because aliases like "@/*" contain the start of a comment.
-func jsonWithoutComments(source []byte) []byte {
-	source = bytes.TrimPrefix(source, []byte("\xef\xbb\xbf"))
-	plain := make([]byte, 0, len(source))
-	for pos := 0; pos < len(source); {
-		rest := source[pos:]
-		switch {
-		case rest[0] == '"':
-			end := jsonStringLength(rest)
-			plain = append(plain, rest[:end]...)
-			pos += end
-		case bytes.HasPrefix(rest, []byte("//")):
-			pos += lengthUntil(rest, "\n")
-		case bytes.HasPrefix(rest, []byte("/*")):
-			pos += 2 + lengthUntil(rest[2:], "*/") + 2
-		case rest[0] == '}' || rest[0] == ']':
-			plain = bytes.TrimRight(plain, " \t\r\n")
-			plain = append(bytes.TrimSuffix(plain, []byte(",")), rest[0])
-			pos++
-		default:
-			plain = append(plain, rest[0])
-			pos++
-		}
-	}
-	return plain
-}
-
-// jsonStringLength returns the length of the string literal at the start of source,
-// quotes included, or the length of source if the literal does not end.
-func jsonStringLength(source []byte) int {
-	for pos := 1; pos < len(source); pos++ {
-		switch source[pos] {
-		case '\\':
-			pos++
-		case '"':
-			return pos + 1
-		}
-	}
-	return len(source)
-}
-
-// lengthUntil returns the number of bytes before marker, or all if there is none.
-func lengthUntil(source []byte, marker string) int {
-	if end := bytes.Index(source, []byte(marker)); end >= 0 {
-		return end
-	}
-	return len(source)
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +107,16 @@ func (p project) imports(t *testing.T) map[string][]string {
 		graph = tsBuildImportGraph(parsed, targets[0].RootDir)
 	}
 	return graph.Forward
+}
+
+// allocatedBy returns how many bytes work allocates. Unlike its time, this does not depend
+// on the machine or on what else runs there. No test in this package runs in parallel.
+func allocatedBy(work func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	work()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
 }
 
 // TestC3_ImportGraphDefects holds the table in section 4 of issue #94, row by row,
@@ -579,28 +590,32 @@ func TestTsBuildImportGraph_Resolution(t *testing.T) {
 }
 
 // TestTSConfigs_LargeFile checks that a config that is too large is left out, and that
-// a large one within the limit is read once and not again for every import.
+// a large one within the limit is read once and not again for every import: many imports
+// may not need much more memory than a single one.
 func TestTSConfigs_LargeFile(t *testing.T) {
 	entries := make([]string, 0, 50_000)
 	for i := range cap(entries) {
 		entries = append(entries, fmt.Sprintf(`"p%05d/*":["x"]`, i))
 	}
 	config := `{"compilerOptions": {"paths": {"@/*": ["./*"], ` + strings.Join(entries, ",") + `}}}`
-	if len(config) > maxTSConfigBytes {
+	if len(config) > shared.MaxTSConfigBytes {
 		t.Fatalf("config has %d bytes, want it within the limit", len(config))
 	}
-	imports := strings.Repeat("import 'third-party'\n", 500) + "import '@/b'\n"
-
-	files := project{"tsconfig.json": config, "a.ts": imports, "b.ts": ""}
-	start := time.Now()
-	if got, want := files.imports(t), map[string][]string{"a.ts": {"b.ts"}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("imports = %v, want %v", got, want)
+	files := project{"tsconfig.json": config, "b.ts": ""}
+	scan := func(thirdParty int) uint64 {
+		files["a.ts"] = strings.Repeat("import 'third-party'\n", thirdParty) + "import '@/b'\n"
+		return allocatedBy(func() {
+			if got, want := files.imports(t), map[string][]string{"a.ts": {"b.ts"}}; !reflect.DeepEqual(got, want) {
+				t.Errorf("imports = %v, want %v", got, want)
+			}
+		})
 	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
-		t.Errorf("building the graph took %v", elapsed)
+	one, many := scan(0), scan(500)
+	if many > 2*one {
+		t.Errorf("allocated %d bytes for 1 import and %d for 501, want about the same", one, many)
 	}
 
-	files["tsconfig.json"] += strings.Repeat(" ", maxTSConfigBytes)
+	files["tsconfig.json"] += strings.Repeat(" ", shared.MaxTSConfigBytes)
 	if got := files.imports(t); len(got) != 0 {
 		t.Errorf("imports = %v, want no aliases from a file over the limit", got)
 	}
@@ -649,6 +664,28 @@ func TestC3_LargestGroupsFirst(t *testing.T) {
 	groups := files.analyze(t).CircularDeps
 	if want := []string{"ts/a.ts", "ts/b.ts", "ts/c.ts"}; len(groups) != 7 || !reflect.DeepEqual(groups[0], want) {
 		t.Errorf("CircularDeps = %v, want 7 groups with %v first", groups, want)
+	}
+}
+
+// TestTSConfigs_LinksInACircle reads a config that extends itself through two symlinks to
+// its own folder. Each step doubles the number of paths to the same file.
+func TestTSConfigs_LinksInACircle(t *testing.T) {
+	root := t.TempDir()
+	project{"tsconfig.json": `{"extends": ["./a/tsconfig.json", "./b/tsconfig.json"], "compilerOptions": {"baseUrl": "src"}}`}.write(t, root)
+	for _, link := range []string{"a", "b"} {
+		if err := os.Symlink(".", filepath.Join(root, link)); err != nil {
+			t.Skip(err)
+		}
+	}
+	found := make(chan string, 1)
+	go func() { found <- newTSConfigs(root).nearest(".").aliases.baseURL }()
+	select {
+	case baseURL := <-found:
+		if want := filepath.Join(root, "src"); baseURL != want {
+			t.Errorf("baseUrl = %q, want %q", baseURL, want)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("reading the config does not end")
 	}
 }
 

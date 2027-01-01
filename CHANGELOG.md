@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C2 no longer rates type safety too low in these cases, so most scores that change rise (#77)
   - TypeScript: strict mode is found in a `tsconfig.json` with comments or trailing commas, as `tsc --init` and Vite write it, and in a file that it `extends`. Packages such as `@tsconfig/strictest` are still not looked up
   - TypeScript: a config with `strict` and `"strictNullChecks": false` no longer counts as null-safe. Here the score drops
+  - Go: `any` and `interface{}` no longer count as missing type safety where they are a type constraint, as in `[T any]` or `[K comparable, V any]`. As the type of a parameter, a field or a result they still count
 - The search for duplicated code (C1) no longer compares every pair of equal blocks, which took minutes and more than 10 GB of memory on large repositories such as wazero. The duplication rate and its evidence stay the same
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - `--json` no longer fails with "unsupported value: NaN" in these cases:

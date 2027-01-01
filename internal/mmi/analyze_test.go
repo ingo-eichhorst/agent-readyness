@@ -122,6 +122,23 @@ func TestAnalyze_NestedFunctions(t *testing.T) {
 	assertMeasured(t, got["1.3.2"], 25, 0, 250, 1000)
 }
 
+// TestAnalyze_Ties checks that functions of the same length come in the order of their
+// files and lines, whatever the order of the input is.
+func TestAnalyze_Ties(t *testing.T) {
+	graph := types.NewCodeGraph()
+	graph.Files = map[string]int{"a.py": 500, "b.py": 500}
+	functions := []types.FunctionMetric{
+		{Name: "one", File: "a.py", Line: 1, LineCount: 60},
+		{Name: "two", File: "a.py", Line: 200, LineCount: 60},
+		{Name: "three", File: "b.py", Line: 100, LineCount: 60},
+	}
+	for range 2 {
+		assertEvidence(t, analyzeGraph(t, graph, functions...)["1.3.2"],
+			"a.py:1 60 one has 60 lines", "a.py:200 60 two has 60 lines", "b.py:100 60 three has 60 lines")
+		slices.Reverse(functions)
+	}
+}
+
 // TestAnalyze_Cycles checks a system in three languages. A class is a named type in Go
 // and a file elsewhere, so the files of a Go package that use each other are no cycle.
 func TestAnalyze_Cycles(t *testing.T) {

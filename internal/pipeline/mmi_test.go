@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -125,5 +126,18 @@ func TestRun_MMISameBytesEveryRun(t *testing.T) {
 		if _, again := scanMMI(t, root); again != first {
 			t.Fatalf("run %d differs:\n%s\nfirst:\n%s", run, again, first)
 		}
+	}
+}
+
+// TestRun_MMIWithoutGo scans a project with Python and a Go module that cannot be loaded.
+// Measuring the Python files alone would pass for a result of the whole code.
+func TestRun_MMIWithoutGo(t *testing.T) {
+	root := writeFiles(t, map[string]string{
+		"go.mod": "module\n", "main.go": "package main\n\nfunc main() {}\n",
+		"pyproject.toml": "", "svc/a.py": "def f():\n    return 1\n",
+	})
+	_, mmi := scanMMI(t, root)
+	if strings.Contains(mmi, `"measured"`) || !strings.Contains(mmi, `"weight_covered": 0,`) {
+		t.Errorf("want every criterion missing, got %s", mmi)
 	}
 }

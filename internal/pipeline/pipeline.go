@@ -54,6 +54,7 @@ type pipeline struct {
 	langs        []types.Language    // detected project languages
 	repoMeta     *types.RepoMetadata // collected repository metadata
 	mmiReport    *types.MMIReport    // architecture score, separate from scored
+	goUnread     bool                // the Go packages could not be loaded
 }
 
 // New creates a Pipeline with GoPackagesParser, all analyzers, and a scorer.
@@ -203,7 +204,7 @@ func (p *pipeline) Run(dir string) error {
 
 	p.injectGoPackages(pkgs)
 	p.runAnalyzers(targets)
-	p.mmiReport = mmi.Analyze(dir, p.results)
+	p.mmiReport = p.measureMMI(dir)
 	recs := p.scoreAndRecommend(dir)
 
 	if err := p.renderOutput(result, recs); err != nil {
@@ -252,6 +253,7 @@ func (p *pipeline) discoverAndParse(dir string) (*types.ScanResult, []*types.Ana
 	if hasGo {
 		p.onProgress("parse", "Parsing Go packages...")
 		pkgs, err = p.parser.Parse(dir)
+		p.goUnread = err != nil
 		if err != nil {
 			fmt.Fprintf(p.statusWriter, "Warning: Go parsing error: %v\n", err)
 		}
@@ -308,6 +310,15 @@ func (p *pipeline) runAnalyzers(targets []*types.AnalysisTarget) {
 		return analysisResults[i].Category < analysisResults[j].Category
 	})
 	p.results = analysisResults
+}
+
+// measureMMI rates the architecture. If the Go packages could not be loaded, every
+// criterion is missing: the other languages must not pass for the whole code.
+func (p *pipeline) measureMMI(dir string) *types.MMIReport {
+	if p.goUnread {
+		return mmi.Analyze(dir, nil)
+	}
+	return mmi.Analyze(dir, p.results)
 }
 
 func (p *pipeline) scoreAndRecommend(dir string) []recommend.Recommendation {

@@ -102,7 +102,8 @@ func tsNamesFolder(importPath string) bool {
 
 // tsChooseFile returns the one of several files with the same normalized path that an
 // import means. Like TypeScript it prefers lib.ts to lib.tsx, and both to
-// lib/index.ts, unless the import names the folder or its index file.
+// lib/index.ts, unless the import names the folder or its index file. An import of
+// lib.jsx means lib.tsx first.
 func tsChooseFile(files []string, candidate string, isFolder bool) string {
 	stem := candidate
 	for _, ext := range tsExtensions {
@@ -110,7 +111,11 @@ func tsChooseFile(files []string, candidate string, isFolder bool) string {
 	}
 	names := []string{stem + "/index.ts", stem + "/index.tsx"}
 	if !isFolder {
-		names = append([]string{candidate, stem + ".ts", stem + ".tsx"}, names...)
+		first, second := stem+".ts", stem+".tsx"
+		if strings.HasSuffix(candidate, ".jsx") {
+			first, second = second, first
+		}
+		names = append([]string{candidate, first, second}, names...)
 	}
 	for _, name := range names {
 		if slices.Contains(files, name) {

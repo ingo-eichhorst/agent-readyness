@@ -69,6 +69,9 @@ func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.Anal
 // It returns false if the files of the target could not be read.
 func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *arstypes.C3Metrics) bool {
 	if target.Language == arstypes.LangGo {
+		if a.pkgs == nil {
+			return false
+		}
 		// The metrics for Go come from analyzeGoC3. Only the code graph needs the target.
 		addGoCode(metrics.Graph, filterSourcePackages(a.pkgs), target)
 		return true

@@ -180,6 +180,11 @@ func TestC3_CodeGraphUnreadable(t *testing.T) {
 	if graph := analyzeC3(t, targets).Graph; graph != nil {
 		t.Errorf("Graph = %+v, want nil", graph)
 	}
+
+	goOnly := []*types.AnalysisTarget{{Language: types.LangGo, Files: []types.SourceFile{{RelPath: "a.go"}}}}
+	if graph := analyzeC3(t, goOnly).Graph; graph != nil {
+		t.Errorf("Graph = %+v, want nil without the parsed packages", graph)
+	}
 }
 
 // TestC3_FilesWithTheSameImportName checks files that are imported under one name. Each
@@ -221,9 +226,12 @@ func TestC3_FilesWithTheSameImportName(t *testing.T) {
 			nil,
 		},
 		{
-			"TypeScript: .ts comes before .tsx, unless the import says .tsx",
-			project{"lib.tsx": "", "lib.ts": "", "a.ts": "import './lib'\n", "b.ts": "import './lib.tsx'\n"},
-			map[string][]string{"a.ts": {"lib.ts"}, "b.ts": {"lib.tsx"}},
+			"TypeScript: .ts comes before .tsx, unless the import says .tsx or .jsx",
+			project{
+				"lib.tsx": "", "lib.ts": "", "a.ts": "import './lib'\n", "b.ts": "import './lib.tsx'\n",
+				"c.ts": "import './lib.js'\n", "d.ts": "import './lib.jsx'\n",
+			},
+			map[string][]string{"a.ts": {"lib.ts"}, "b.ts": {"lib.tsx"}, "c.ts": {"lib.ts"}, "d.ts": {"lib.tsx"}},
 			nil,
 		},
 		{

@@ -150,8 +150,10 @@ type C3Metrics struct {
 func (*C3Metrics) IsCategoryMetrics() {}
 
 // CodeGraph says which files the code consists of and how they depend on each other.
-// It holds source files only: no tests, no generated files. All paths are relative to
-// the scanned root and use slashes. The lists are sorted; sort the keys before use.
+// It holds source files only: no tests, no generated files. Discovery recognises
+// generated files in Go only, so those of Python and TypeScript are part of the graph.
+// All paths are relative to the scanned root and use slashes. The lists are sorted; sort
+// the keys before use.
 type CodeGraph struct {
 	Files     map[string]int      // file -> lines
 	FileDeps  map[string][]string // file -> files it uses

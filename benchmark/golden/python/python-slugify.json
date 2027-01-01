@@ -1,30 +1,30 @@
 {
-  "composite_score": 6.715389536033232,
-  "tier": "Agent-Assisted",
+  "composite_score": 8.151409845772255,
+  "tier": "Agent-Ready",
   "categories": [
     {
       "name": "C1",
-      "score": 7.610293549187585
+      "score": 8.854000000000003
     },
     {
       "name": "C2",
-      "score": 5.6965876506871
+      "score": 7.035395063150443
     },
     {
       "name": "C3",
-      "score": 9.4
+      "score": 9.630476190476191
     },
     {
       "name": "C4",
-      "score": 6.048987108190091
+      "score": 7.469017094017095
     },
     {
       "name": "C5",
-      "score": 9.700398406374502
+      "score": 5.298501144688645
     },
     {
       "name": "C6",
-      "score": 1
+      "score": 8.336679536679537
     },
     {
       "name": "C7",

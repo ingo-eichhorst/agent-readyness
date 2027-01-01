@@ -93,12 +93,24 @@ func (a *C2Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 	}, nil
 }
 
+// averagedMetrics are the metrics of C2 that are averaged over the languages.
+var averagedMetrics = []struct {
+	name  string
+	field func(*types.C2LanguageMetrics) *float64
+}{
+	{"type_annotation_coverage", func(m *types.C2LanguageMetrics) *float64 { return &m.TypeAnnotationCoverage }},
+	{"naming_consistency", func(m *types.C2LanguageMetrics) *float64 { return &m.NamingConsistency }},
+	{"magic_number_ratio", func(m *types.C2LanguageMetrics) *float64 { return &m.MagicNumberRatio }},
+	{"type_strictness", func(m *types.C2LanguageMetrics) *float64 { return &m.TypeStrictness }},
+	{"null_safety", func(m *types.C2LanguageMetrics) *float64 { return &m.NullSafety }},
+}
+
 // aggregateC2Metrics computes a LOC-weighted aggregate of per-language C2 metrics.
 // If there is only one language, it returns that language's metrics directly.
 // Returns nil if no languages have metrics.
 //
-// Unavailable metrics are propagated: a metric is unavailable in the aggregate
-// only if ALL languages mark it unavailable.
+// Each metric is averaged only over the languages that measure it: the 0 of a language
+// that does not is no value. A metric that no language measures is unavailable.
 func aggregateC2Metrics(perLang map[types.Language]*types.C2LanguageMetrics) *types.C2LanguageMetrics {
 	if len(perLang) == 0 {
 		return nil
@@ -111,80 +123,35 @@ func aggregateC2Metrics(perLang map[types.Language]*types.C2LanguageMetrics) *ty
 		}
 	}
 
-	totalLOC := 0
-	for _, m := range perLang {
-		totalLOC += m.LOC
-	}
-	if totalLOC == 0 {
-		return nil
-	}
-
-	// The order of the sum decides its last digit, so it must not come from the map.
 	agg := &types.C2LanguageMetrics{}
-	for _, lang := range slices.Sorted(maps.Keys(perLang)) {
-		m := perLang[lang]
-		w := float64(m.LOC) / float64(totalLOC)
-		agg.TypeAnnotationCoverage += m.TypeAnnotationCoverage * w
-		agg.NamingConsistency += m.NamingConsistency * w
-		agg.MagicNumberRatio += m.MagicNumberRatio * w
-		agg.TypeStrictness += m.TypeStrictness * w
-		agg.NullSafety += m.NullSafety * w
+	for _, m := range perLang {
 		agg.TotalFunctions += m.TotalFunctions
 		agg.TotalIdentifiers += m.TotalIdentifiers
 		agg.MagicNumberCount += m.MagicNumberCount
 		agg.LOC += m.LOC
 	}
-
-	// Merge unavailability: a metric is unavailable only if ALL languages
-	// mark it unavailable. If any language computes the metric, it's available.
-	agg.Unavailable = mergeUnavailable(perLang)
-
-	return agg
-}
-
-// mergeUnavailable computes the intersection of unavailable metrics across languages.
-// A metric is unavailable in the aggregate only if every language marks it unavailable.
-func mergeUnavailable(perLang map[types.Language]*types.C2LanguageMetrics) map[string]bool {
-	if len(perLang) == 0 {
+	if agg.LOC == 0 {
 		return nil
 	}
 
-	// Start with the unavailable set of the first language
-	var intersection map[string]bool
-	first := true
-	for _, m := range perLang {
-		if first {
-			if len(m.Unavailable) > 0 {
-				intersection = make(map[string]bool)
-				for k, v := range m.Unavailable {
-					if v {
-						intersection[k] = true
-					}
-				}
+	// The order of the sum decides its last digit, so it must not come from the map.
+	languages := slices.Sorted(maps.Keys(perLang))
+	for _, metric := range averagedMetrics {
+		sum, loc := 0.0, 0
+		for _, lang := range languages {
+			if m := perLang[lang]; !m.Unavailable[metric.name] {
+				sum += *metric.field(m) * float64(m.LOC)
+				loc += m.LOC
 			}
-			first = false
+		}
+		if loc > 0 {
+			*metric.field(agg) = sum / float64(loc)
 			continue
 		}
-
-		if intersection == nil {
-			// If any language has no unavailable metrics, intersection is empty
-			return nil
+		if agg.Unavailable == nil {
+			agg.Unavailable = make(map[string]bool)
 		}
-
-		// Keep only metrics that are also unavailable in this language
-		for k := range intersection {
-			if !m.Unavailable[k] {
-				delete(intersection, k)
-			}
-		}
-
-		if len(intersection) == 0 {
-			return nil
-		}
+		agg.Unavailable[metric.name] = true
 	}
-
-	if len(intersection) == 0 {
-		return nil
-	}
-	return intersection
+	return agg
 }

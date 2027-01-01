@@ -65,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Private methods (`#run`) and names with `$` or `_` at the start are checked without that prefix
   - An uppercase function is a React component in a `.tsx` file and right. In a `.ts` file it is not checked, because it is mostly a factory or a decorator such as `Injectable`
   - TypeScript or Python code without a name to check is not available and no longer 0. The terminal shows `n/a` for it, and for the null safety of Python
+- In a project with several languages, each metric of C2 is the average over the languages that measure it. A metric that one language does not measure counted as 0 for it, so the null safety of Go code dropped as soon as the project had Python. C2 rises for such projects, and projects with one language keep their scores (#77)
+  - The terminal no longer shows "Type strictness: off" for some projects in which every language is strict
 - The search for duplicated code (C1) no longer compares every pair of equal blocks, which took minutes and more than 10 GB of memory on large repositories such as wazero. The duplication rate and its evidence stay the same
 - Coupling, fan-out and directory depth are no longer 0 when the first Go package of a module holds only tests
 - `--json` no longer fails with "unsupported value: NaN" in these cases:

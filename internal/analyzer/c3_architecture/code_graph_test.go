@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
@@ -60,7 +61,6 @@ import "example.com/app/store"
 type Runner struct{}
 
 func (r *Runner) Run() {
-	type Item struct{ r Runner } // not store.Item, and no class of its own
 	store.NewList().Add(1)
 }
 `,
@@ -70,13 +70,18 @@ type Item struct{ Next *Node }
 
 type Alias = Item
 
+type Items = List[Item] // renames List and does not make it use Item
+
 type Node struct{ items List[Item] }
 
 type List[T any] struct{ all []T }
 
 func NewList() *List[int] { return &List[int]{} }
 
-func (l *List[T]) Add(item T) { l.all = append(l.all, item) }
+func (l *List[T]) Add(item T) {
+	type Node struct{ item T } // not the Node above
+	l.all = append(l.all, Node{item}.item)
+}
 
 type Saver interface{ Save(Alias) error }
 `,
@@ -96,7 +101,7 @@ func helper(code Code) int { return limit + int(code) }`,
 
 	const store, runner = "example.com/app/store.", "example.com/app/runner.Runner"
 	want := &types.CodeGraph{
-		Files: map[string]int{"main.go": 8, "runner/runner.go": 10, "store/item.go": 15, "store/save.go": 8},
+		Files: map[string]int{"main.go": 8, "runner/runner.go": 9, "store/item.go": 20, "store/save.go": 8},
 		FileDeps: map[string][]string{
 			"main.go":          {"store/item.go"},
 			"runner/runner.go": {"store/item.go"},
@@ -230,11 +235,16 @@ func TestC3_FilesWithTheSameImportName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.files.imports(t); !reflect.DeepEqual(got, tt.imports) {
-				t.Errorf("imports = %v, want %v", got, tt.imports)
-			}
-			if got := tt.files.analyze(t).CircularDeps; !reflect.DeepEqual(got, tt.cycles) {
-				t.Errorf("CircularDeps = %v, want %v", got, tt.cycles)
+			targets := tt.files.targets(t)
+			for _, order := range []string{"order of discovery", "reverse order"} {
+				metrics := analyzeC3(t, targets)
+				if got := metrics.Graph.FileDeps; !reflect.DeepEqual(got, tt.imports) {
+					t.Errorf("%s: imports = %v, want %v", order, got, tt.imports)
+				}
+				if got := metrics.CircularDeps; !reflect.DeepEqual(got, tt.cycles) {
+					t.Errorf("%s: CircularDeps = %v, want %v", order, got, tt.cycles)
+				}
+				slices.Reverse(targets[0].Files)
 			}
 		})
 	}

@@ -93,20 +93,19 @@ func TestAnalyze_Sizes(t *testing.T) {
 }
 
 // TestAnalyze_StrictLimits checks that a share equal to a limit of the table does not
-// pass it, although neither 0.2 nor 0.3 has an exact binary form.
+// pass it. 9 of 250 are 3.6%, but 9/250*100 is a little less in floating point.
 func TestAnalyze_StrictLimits(t *testing.T) {
 	graph := types.NewCodeGraph()
 	graph.Files["a.go"] = 1
 	for _, tt := range []struct {
-		functions int
-		raw       float64
-		score     float64
-	}{{1000, 0.3, 8}, {1001, 300.0 / 1001, 9}} {
+		functions  int
+		raw, score float64
+	}{{250, 3.6, 0}, {251, 900.0 / 251, 1}} {
 		functions := make([]types.FunctionMetric, tt.functions)
-		for i := range 3 {
-			functions[i].Complexity = 21
+		for i := range 9 {
+			functions[i].Complexity = maxMethodComplexity + 1
 		}
-		assertMeasured(t, analyzeGraph(t, graph, functions...)["1.3.4"], tt.raw, tt.score, 3, tt.functions)
+		assertMeasured(t, analyzeGraph(t, graph, functions...)["1.3.4"], tt.raw, tt.score, 9, tt.functions)
 	}
 }
 

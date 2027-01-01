@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The JSON output has an `mmi` object: the Modularity Maturity Index (MMI) by Carola Lilienthal, an architecture score from 0 to 10. It does not count towards the composite score (#94)
+  - Eight of the 22 criteria are measured from the code: large classes, long methods, large packages, complex methods, and the share and size of class and package cycles. Each has its raw value, score, count and evidence
+  - `value` is `null` until every criterion has a score. Until then `range` gives the lowest and the highest possible value, and `weight_covered` says how much of the weight is known
+
+### Changed
+- The `version` of the JSON output is `"4"` instead of `"3"`, because of the new `mmi` object. All other fields stay as they are
+- `circular_deps` and `module_fanout_avg` name Python and TypeScript files by their path (`pkg/a.py`, `src/a.ts`) and not by their module name (`pkg.a`, `src/a`)
+
 ### Fixed
+- `lib.ts` and `lib/index.ts`, or `pkg.py` and `pkg/__init__.py`, were one file in the import graph, which could show a cycle that does not exist (#94)
 - Go files written by a program no longer count in the Go metrics. Scores can move in both directions
   - The main package that `go test` generates in the build cache for each tested package is dropped when packages are loaded, and so are the helper files that cgo writes there
   - Files of the scanned repository with the standard header (`// Code generated ... DO NOT EDIT.` before the package clause) are dropped too. File discovery and all Go analyzers now share this one rule; C2 naming no longer goes by file names or by any comment that contains "DO NOT EDIT"

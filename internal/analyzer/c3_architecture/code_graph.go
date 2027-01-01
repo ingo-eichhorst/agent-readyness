@@ -214,7 +214,7 @@ func classOf(object gotypes.Object) *gotypes.TypeName {
 	if !ok {
 		return nil
 	}
-	name := named.Origin().Obj()
+	name := named.Obj() // the declaration, also for an instance of a generic type
 	if name.Pkg() == nil || name.Parent() != name.Pkg().Scope() {
 		return nil // built in, or declared inside a function
 	}

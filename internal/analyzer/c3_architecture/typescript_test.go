@@ -182,10 +182,10 @@ func TestTsNormalizePath(t *testing.T) {
 		path string
 		want string
 	}{
-		{"src/index.ts", "src"},       // index files normalize to directory
+		{"src/index.ts", "src"}, // index files normalize to directory
 		{"src/utils.tsx", "src/utils"},
 		{"lib/helper.js", "lib/helper"},
-		{"src/index", "src"},          // bare index also normalizes
+		{"src/index", "src"}, // bare index also normalizes
 	}
 
 	for _, tt := range tests {

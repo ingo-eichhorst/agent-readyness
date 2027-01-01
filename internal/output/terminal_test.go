@@ -66,12 +66,12 @@ func newTestAnalysisResults() []*types.AnalysisResult {
 			Category: "C6",
 			Metrics: map[string]types.CategoryMetrics{
 				"c6": &types.C6Metrics{
-					TestFileCount:   1,
-					SourceFileCount: 2,
-					TestToCodeRatio: 0.45,
-					CoveragePercent: -1,
-					CoverageSource:  "none",
-					TestIsolation:   100,
+					TestFileCount:    1,
+					SourceFileCount:  2,
+					TestToCodeRatio:  0.45,
+					CoveragePercent:  -1,
+					CoverageSource:   "none",
+					TestIsolation:    100,
 					AssertionDensity: types.MetricSummary{Avg: 2.0, Max: 3},
 					TestFunctions: []types.TestFunctionMetric{
 						{Package: "main", Name: "TestHandle", File: "main_test.go", Line: 5, AssertionCount: 3, HasExternalDep: false},

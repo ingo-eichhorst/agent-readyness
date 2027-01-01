@@ -7,7 +7,7 @@
 //
 // CRITICAL MAINTENANCE NOTE: Templates are embedded at compile time. After modifying
 // templates/report.html or templates/styles.css, you MUST rebuild the binary with
-// `go build -o ars .` for changes to take effect. Hot-reloading does NOT work.
+// `go build -o ars ./cmd/ars` for changes to take effect. Hot-reloading does NOT work.
 //
 // Security: All user-generated content (file paths, evidence, scores) is sanitized via
 // template.JSEscape() before embedding in <script> tags to prevent XSS attacks.

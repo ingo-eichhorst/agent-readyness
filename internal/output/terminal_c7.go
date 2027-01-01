@@ -128,7 +128,7 @@ func renderC7VerboseTasks(w io.Writer, m *types.C7Metrics, bold *color.Color) {
 }
 
 // RenderC7Debug renders detailed C7 debug data (prompts, responses, scores, traces)
-// to the provided writer. This is called only when --debug-c7 is active.
+// to the provided writer. This is called only when --debug is active.
 func RenderC7Debug(w io.Writer, analysisResults []*types.AnalysisResult) {
 	// Find the C7 result
 	var c7Result *types.AnalysisResult

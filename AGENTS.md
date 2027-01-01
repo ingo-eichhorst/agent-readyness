@@ -306,7 +306,7 @@ type EvidenceItem struct {
 ## Never Touch
 
 ### 🚫 Forbidden Changes
-- **`.planning/` directory** — Project planning artifacts, managed by GSD workflow
+- **`.planning/` directory** — Historical project planning artifacts
 - **`.git/` directory** — Git internals
 - **`vendor/` directory** — Vendored dependencies (if present)
 - **Production credentials** — Never commit API keys, tokens, or secrets

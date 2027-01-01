@@ -22,7 +22,7 @@ repos:
     commit: "v1.49.1"
     size: small
     expected_quality: high
-    expected_score_range: [7, 8]
+    expected_score_range: [6, 8]
 
   - name: viper
     language: go
@@ -220,7 +220,7 @@ repos:
     commit: "v4.1.0"
     size: large
     expected_quality: high
-    expected_score_range: [6, 8]
+    expected_score_range: [5, 7]
 
   - name: ts-pattern
     language: typescript

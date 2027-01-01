@@ -185,14 +185,15 @@ func (*C2Metrics) IsCategoryMetrics() {}
 
 // C6Metrics holds Testing Infrastructure metric results.
 type C6Metrics struct {
-	TestFileCount    int
-	SourceFileCount  int
-	TestToCodeRatio  float64       // test LOC / source LOC
-	CoveragePercent  float64       // -1 if not available
-	CoverageSource   string        // "go-cover", "lcov", "cobertura", "none"
-	TestIsolation    float64       // percentage of tests without external deps
-	AssertionDensity MetricSummary // assertions per test function
-	TestFunctions    []TestFunctionMetric
+	TestFileCount               int
+	TypeDefinitionTestFileCount int // part of TestFileCount, e.g. *.test-d.ts
+	SourceFileCount             int
+	TestToCodeRatio             float64       // test LOC / source LOC
+	CoveragePercent             float64       // -1 if not available
+	CoverageSource              string        // "go-cover", "lcov", "cobertura", "none"
+	TestIsolation               float64       // percentage of tests without external deps
+	AssertionDensity            MetricSummary // assertions per test function
+	TestFunctions               []TestFunctionMetric
 }
 
 // TestFunctionMetric holds per-test-function data.
@@ -207,6 +208,13 @@ type TestFunctionMetric struct {
 
 // IsCategoryMetrics marks C6Metrics as a CategoryMetrics implementation.
 func (*C6Metrics) IsCategoryMetrics() {}
+
+// OnlyTypeDefinitionTests reports whether all test files test type definitions.
+// Nothing in them runs, so isolation and assertions per test function cannot be
+// measured. They are not available then, which is different from zero.
+func (m *C6Metrics) OnlyTypeDefinitionTests() bool {
+	return m.TestFileCount > 0 && m.TestFileCount == m.TypeDefinitionTestFileCount
+}
 
 // C5Metrics holds Temporal & Operational Dynamics metric results.
 type C5Metrics struct {

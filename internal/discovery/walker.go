@@ -144,7 +144,7 @@ func (wc *walkContext) handleFile(path, name string) error {
 		return nil
 	}
 
-	file.Class = classifyByLanguage(name, lang)
+	file.Class = classifyByLanguage(relPath, lang)
 	wc.result.Files = append(wc.result.Files, file)
 	wc.result.TotalFiles++
 
@@ -197,14 +197,14 @@ func (wc *walkContext) checkExclusions(file *types.DiscoveredFile, relPath strin
 	return false
 }
 
-func classifyByLanguage(name string, lang types.Language) types.FileClass {
+func classifyByLanguage(relPath string, lang types.Language) types.FileClass {
 	switch lang {
 	case types.LangGo:
-		return classifyGoFile(name)
+		return classifyGoFile(filepath.Base(relPath))
 	case types.LangPython:
-		return classifyPythonFile(name)
+		return classifyPythonFile(relPath)
 	case types.LangTypeScript:
-		return classifyTypeScriptFile(name)
+		return classifyTypeScriptFile(relPath)
 	default:
 		return types.ClassSource
 	}

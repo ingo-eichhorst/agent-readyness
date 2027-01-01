@@ -11,6 +11,7 @@ import (
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
+	"github.com/ingo-eichhorst/agent-readyness/internal/testfile"
 )
 
 // ImportGraph holds forward and reverse adjacency lists for intra-module imports.
@@ -87,42 +88,15 @@ func CountLines(content []byte) int {
 }
 
 // IsTestFileByPath checks if a file path indicates a Python test file.
-// Used by C6 testing analyzer.
+// It is the same rule that file discovery uses.
 func IsTestFileByPath(path string) bool {
-	base := strings.ToLower(path)
-	parts := strings.Split(base, "/")
-	if len(parts) > 0 {
-		base = parts[len(parts)-1]
-	}
-
-	return strings.HasPrefix(base, "test_") ||
-		strings.HasSuffix(base, "_test.py") ||
-		base == "conftest.py"
+	return testfile.IsPython(path)
 }
 
-// TsIsTestFile checks if a TypeScript file path indicates a test file.
-// Used by C6 testing analyzer.
+// TsIsTestFile checks if a file path indicates a TypeScript test file.
+// It is the same rule that file discovery uses.
 func TsIsTestFile(path string) bool {
-	lower := strings.ToLower(path)
-	base := lower
-	parts := strings.Split(lower, "/")
-	if len(parts) > 0 {
-		base = parts[len(parts)-1]
-	}
-
-	// Check __tests__ directory
-	for _, p := range parts {
-		if p == "__tests__" {
-			return true
-		}
-	}
-
-	return strings.HasSuffix(base, ".test.ts") ||
-		strings.HasSuffix(base, ".spec.ts") ||
-		strings.HasSuffix(base, ".test.tsx") ||
-		strings.HasSuffix(base, ".spec.tsx") ||
-		strings.HasSuffix(base, ".test.js") ||
-		strings.HasSuffix(base, ".spec.js")
+	return testfile.IsTypeScript(path)
 }
 
 // TsStripQuotes removes surrounding quotes from a string literal.

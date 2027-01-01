@@ -7,6 +7,7 @@ import (
 
 	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
 	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
+	"github.com/ingo-eichhorst/agent-readyness/internal/testfile"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -25,7 +26,10 @@ func tsDetectTests(files []*parser.ParsedTreeSitterFile) ([]types.TestFunctionMe
 			srcFileCount++
 		}
 
-		if !isTest {
+		// A type-definition test never runs. It counts as a test file and with
+		// its lines, but has no test functions, even if it groups its checks
+		// with it() or test() as vitest and TSTyche do.
+		if !isTest || testfile.IsTypeDefinition(f.RelPath) {
 			continue
 		}
 
@@ -35,6 +39,17 @@ func tsDetectTests(files []*parser.ParsedTreeSitterFile) ([]types.TestFunctionMe
 	}
 
 	return testFuncs, testFileCount, srcFileCount
+}
+
+// tsCountTypeDefinitionTests counts the test files that only the compiler checks.
+func tsCountTypeDefinitionTests(files []*parser.ParsedTreeSitterFile) int {
+	count := 0
+	for _, f := range files {
+		if testfile.IsTypeDefinition(f.RelPath) {
+			count++
+		}
+	}
+	return count
 }
 
 // tsCollectTestFunctions walks the AST collecting test functions (it/test calls).

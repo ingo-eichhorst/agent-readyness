@@ -155,6 +155,7 @@ func (a *C6Analyzer) analyzeTarget(target *types.AnalysisTarget, metrics *types.
 		isolation := tsAnalyzeIsolation(parsed, testFuncs)
 		r := langTestResult{testFuncs, testFileCount, srcFileCount, testLOC, srcLOC, isolation}
 		mergeTestResults(metrics, r)
+		metrics.TypeDefinitionTestFileCount += tsCountTypeDefinitionTests(parsed)
 	}
 
 	a.mergeCoverage(target, metrics)

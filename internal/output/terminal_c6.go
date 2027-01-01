@@ -46,11 +46,16 @@ func renderC6(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 		fmt.Fprintf(w, "  Coverage:            n/a (no coverage data found)\n")
 	}
 
-	iso := colorForFloatInverse(m.TestIsolation, c6IsolationRed, c6IsolationYellow)
-	iso.Fprintf(w, "  Test isolation:      %.0f%%\n", m.TestIsolation)
+	if m.OnlyTypeDefinitionTests() {
+		fmt.Fprintln(w, "  Test isolation:      n/a (only type-definition tests)")
+		fmt.Fprintln(w, "  Assertion density:   n/a (only type-definition tests)")
+	} else {
+		iso := colorForFloatInverse(m.TestIsolation, c6IsolationRed, c6IsolationYellow)
+		iso.Fprintf(w, "  Test isolation:      %.0f%%\n", m.TestIsolation)
 
-	ad := colorForFloat(m.AssertionDensity.Avg, c6AssertionNoThreshold, c6AssertionNoThreshold)
-	ad.Fprintf(w, "  Assertion density:   %.1f avg\n", m.AssertionDensity.Avg)
+		ad := colorForFloat(m.AssertionDensity.Avg, c6AssertionNoThreshold, c6AssertionNoThreshold)
+		ad.Fprintf(w, "  Assertion density:   %.1f avg\n", m.AssertionDensity.Avg)
+	}
 
 	// Verbose: per-test function details
 	if verbose && len(m.TestFunctions) > 0 {

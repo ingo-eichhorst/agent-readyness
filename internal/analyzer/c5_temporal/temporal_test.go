@@ -2,8 +2,10 @@ package c5
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
@@ -216,5 +218,79 @@ func TestSortedPair(t *testing.T) {
 	p2 := sortedPair("a", "b")
 	if p2 != [2]string{"a", "b"} {
 		t.Errorf("sortedPair(a,b) = %v, want [a b]", p2)
+	}
+}
+
+// initRepo creates a git repo with one commit made at the given time.
+func initRepo(t *testing.T, committed time.Time) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.py"), []byte("print('hi')\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	date := committed.Format(time.RFC3339)
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"add", "."},
+		{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "first"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+// stalenessOn returns the staleness that a scan reports on the given day.
+func stalenessOn(t *testing.T, dir string, day, referenceDate time.Time) float64 {
+	t.Helper()
+	a := NewC5Analyzer()
+	a.now = func() time.Time { return day }
+	a.SetReferenceDate(referenceDate)
+	result, err := a.Analyze(makeTarget(dir))
+	if err != nil {
+		t.Fatalf("Analyze returned error: %v", err)
+	}
+	m := result.Metrics["c5"].(*types.C5Metrics)
+	if !m.Available {
+		t.Fatal("Available should be true for a repo with a commit")
+	}
+	return m.RepoStalenessMonths
+}
+
+func TestC5Analyzer_Staleness(t *testing.T) {
+	committed := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	days := func(n int) time.Time { return committed.AddDate(0, 0, n) }
+	dir := initRepo(t, committed)
+
+	tests := []struct {
+		name          string
+		day           time.Time
+		referenceDate time.Time
+		want          float64 // months of 30 days
+	}{
+		{"no reference date counts up to today", days(300), time.Time{}, 10},
+		{"no reference date moves with today", days(3000), time.Time{}, 100},
+		{"reference date replaces today", days(300), days(600), 20},
+		{"reference date gives the same on a later day", days(3000), days(600), 20},
+		{"reference date before the commit is not stale", days(300), days(-30), 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := stalenessOn(t, dir, tt.day, tt.referenceDate); got != tt.want {
+				t.Errorf("RepoStalenessMonths = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNewC5Analyzer_UsesWallClock(t *testing.T) {
+	before := time.Now()
+	got := NewC5Analyzer().today()
+	if got.Before(before) || got.After(time.Now()) {
+		t.Errorf("today() = %v, want the current time", got)
 	}
 }

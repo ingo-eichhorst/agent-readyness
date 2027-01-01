@@ -479,6 +479,11 @@ Key files to know:
 - Renderers must filter: `if ss.Weight == 0.0 { continue }`
 - Example: C7's `overall_score` deprecated in favor of M1-M5
 
+### Modules in Cycles (C3)
+- `modules_in_cycles_pct` is the share of modules in import cycles, in percent. A module is a file in Python and TypeScript and a package in Go. All languages count together, and without any module the metric is not available. Neither is it if a Python or TypeScript file could not be read, because that file could hide a cycle
+- It replaced `circular_deps`, the number of groups. `.arsrc.yml` with the old name gets a warning. `scoring.LoadConfig` returns an error for it, but no command loads such a file today (`RenamedMetric` in `internal/scoring/config.go`)
+- Its breakpoints are the limits of criterion 2.2.1 in `internal/mmi/score.go`, with lines between them. A test compares the two
+
 ### Modularity Maturity Index (MMI)
 The MMI is an architecture score from 0 to 10 from 22 criteria. Carola Lilienthal is the author of its criteria, weights and limits (see `internal/output/citations.go`). Users find the configuration and the criteria in `README.md`.
 - **Not part of the composite.** The scorer, the recommendations and the golden files must not see it

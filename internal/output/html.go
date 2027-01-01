@@ -444,7 +444,7 @@ func metricDisplayName(name string) string {
 		"duplication_rate":                 "Duplication rate",
 		"max_dir_depth":                    "Max dir depth",
 		"module_fanout_avg":                "Module fanout avg",
-		"circular_deps":                    "Circular deps",
+		"modules_in_cycles_pct":            "Modules in cycles",
 		"import_complexity_avg":            "Import complexity",
 		"dead_exports":                     "Dead exports",
 		"test_to_code_ratio":               "Test-to-code ratio",
@@ -490,7 +490,8 @@ func formatMetricValue(name string, value float64, available bool) string {
 	switch name {
 	case "duplication_rate", "type_annotation_coverage", "naming_consistency",
 		"null_safety", "temporal_coupling_pct", "hotspot_concentration",
-		"comment_density", "api_doc_coverage", "coverage_percent", "test_isolation":
+		"comment_density", "api_doc_coverage", "coverage_percent", "test_isolation",
+		"modules_in_cycles_pct":
 		return fmt.Sprintf("%.1f%%", value)
 	case "test_to_code_ratio":
 		return fmt.Sprintf("%.2f", value)
@@ -498,7 +499,7 @@ func formatMetricValue(name string, value float64, available bool) string {
 		"import_complexity_avg", "assertion_density_avg", "churn_rate",
 		"author_fragmentation", "commit_stability":
 		return fmt.Sprintf("%.1f", value)
-	case "max_dir_depth", "circular_deps", "dead_exports", "readme_word_count":
+	case "max_dir_depth", "dead_exports", "readme_word_count":
 		return fmt.Sprintf("%.0f", value)
 	case "changelog_present", "examples_present", "contributing_present",
 		"diagrams_present", "type_strictness":

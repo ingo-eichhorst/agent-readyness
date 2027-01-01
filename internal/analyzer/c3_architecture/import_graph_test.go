@@ -2,6 +2,7 @@ package c3
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -617,6 +618,52 @@ func TestTSConfigs_LargeFile(t *testing.T) {
 	files["tsconfig.json"] += strings.Repeat(" ", shared.MaxTSConfigBytes)
 	if got := files.imports(t); len(got) != 0 {
 		t.Errorf("imports = %v, want no aliases from a file over the limit", got)
+	}
+}
+
+// TestC3_ModuleCount checks what the share of modules in cycles is divided by: all source
+// files of all languages, also those without imports, and no tests.
+func TestC3_ModuleCount(t *testing.T) {
+	python := project{
+		"pkg/__init__.py": "", "pkg/a.py": "from .b import g\n", "pkg/b.py": "from .a import f\n",
+		"pkg/alone.py": "", "tests/test_a.py": "from pkg.a import f\n",
+	}
+	typescript := project{"src/a.ts": "import './b'\n", "src/b.ts": "import './a'\n", "src/c.ts": "", "src/a.test.ts": "import './a'\n"}
+	both := maps.Clone(python)
+	maps.Copy(both, typescript)
+	for _, tt := range []struct {
+		name              string
+		files             project
+		inCycles, modules int
+	}{
+		{"Python", python, 2, 4},
+		{"TypeScript", typescript, 2, 3},
+		{"both", both, 4, 7},
+		{"only tests", project{"tests/test_a.py": "x = 1\n"}, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			metrics := tt.files.analyze(t)
+			inCycles, pct, ok := metrics.ModulesInCycles()
+			if inCycles != tt.inCycles || metrics.ModuleCount != tt.modules || ok != (tt.modules > 0) {
+				t.Errorf("got %d of %d (known: %v), want %d of %d", inCycles, metrics.ModuleCount, ok, tt.inCycles, tt.modules)
+			}
+			if want := float64(100*tt.inCycles) / float64(max(tt.modules, 1)); pct != want {
+				t.Errorf("share = %v%%, want %v%%", pct, want)
+			}
+		})
+	}
+}
+
+// The evidence names the first groups, so the largest have to come first in every language.
+func TestC3_LargestGroupsFirst(t *testing.T) {
+	files := project{"ts/a.ts": "import './b'\n", "ts/b.ts": "import './c'\n", "ts/c.ts": "import './a'\n"}
+	for pair := range 6 {
+		files[fmt.Sprintf("py/x%d.py", pair)] = fmt.Sprintf("from . import y%d\n", pair)
+		files[fmt.Sprintf("py/y%d.py", pair)] = fmt.Sprintf("from . import x%d\n", pair)
+	}
+	groups := files.analyze(t).CircularDeps
+	if want := []string{"ts/a.ts", "ts/b.ts", "ts/c.ts"}; len(groups) != 7 || !reflect.DeepEqual(groups[0], want) {
+		t.Errorf("CircularDeps = %v, want 7 groups with %v first", groups, want)
 	}
 }
 

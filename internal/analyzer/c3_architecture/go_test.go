@@ -103,6 +103,10 @@ func TestC3CircularDeps(t *testing.T) {
 	if len(m.CircularDeps) != 0 {
 		t.Errorf("CircularDeps = %v, want empty (valid Go code)", m.CircularDeps)
 	}
+	// coupling has two packages: pkga and pkgb.
+	if count, pct, ok := m.ModulesInCycles(); count != 0 || pct != 0 || !ok || m.ModuleCount != 2 {
+		t.Errorf("modules in cycles = %d of %d, want 0 of 2", count, m.ModuleCount)
+	}
 }
 
 // TestC3ImportComplexity verifies average path segment count for intra-module imports.

@@ -16,22 +16,24 @@ func extractC3(ar *types.AnalysisResult) (map[string]float64, map[string]bool, m
 	return extractMetrics[types.C3Metrics, *types.C3Metrics](ar, "c3", func(m *types.C3Metrics) (map[string]float64, map[string][]types.EvidenceItem, []string) {
 		evidence := make(map[string][]types.EvidenceItem)
 		c3ModuleFanoutEvidence(evidence, m)
-		c3CircularDepsEvidence(evidence, m)
+		c3ModulesInCyclesEvidence(evidence, m)
 		c3ImportComplexityEvidence(evidence, m)
 		c3DeadExportsEvidence(evidence, m)
 
 		values := map[string]float64{
 			"max_dir_depth":     float64(m.MaxDirectoryDepth),
 			"module_fanout_avg": m.ModuleFanout.Avg,
-			"circular_deps":     float64(len(m.CircularDeps)),
 			"dead_exports":      float64(len(m.DeadExports)),
 		}
-		// Only Go is measured. Without a value, a metric is not available.
-		if m.ImportComplexity != nil {
+		// Without a value, a metric is not available.
+		if _, pct, ok := m.ModulesInCycles(); ok {
+			values["modules_in_cycles_pct"] = pct
+		}
+		if m.ImportComplexity != nil { // only Go is measured
 			values["import_complexity_avg"] = m.ImportComplexity.Avg
 		}
 
-		return values, evidence, []string{"max_dir_depth", "module_fanout_avg", "circular_deps", "import_complexity_avg", "dead_exports"}
+		return values, evidence, []string{"max_dir_depth", "module_fanout_avg", "modules_in_cycles_pct", "import_complexity_avg", "dead_exports"}
 	})
 }
 
@@ -48,10 +50,10 @@ func c3ModuleFanoutEvidence(evidence map[string][]types.EvidenceItem, m *types.C
 	}}
 }
 
-// c3CircularDepsEvidence adds evidence for the first N groups of modules that depend
-// on each other, which are the largest ones of a language.
-func c3CircularDepsEvidence(evidence map[string][]types.EvidenceItem, m *types.C3Metrics) {
-	if len(m.CircularDeps) == 0 {
+// c3ModulesInCyclesEvidence adds evidence for the first N groups of modules that depend
+// on each other, which are the largest ones.
+func c3ModulesInCyclesEvidence(evidence map[string][]types.EvidenceItem, m *types.C3Metrics) {
+	if len(m.CircularDeps) == 0 || m.ModuleCount == 0 {
 		return
 	}
 	limit := capLimit(len(m.CircularDeps), evidenceTopN)
@@ -66,17 +68,18 @@ func c3CircularDepsEvidence(evidence map[string][]types.EvidenceItem, m *types.C
 			FilePath:    filePath,
 			Line:        0,
 			Value:       float64(len(group)),
-			Description: describeCycleGroup(group),
+			Description: describeCycleGroup(group, m.ModuleCount),
 		}
 	}
-	evidence["circular_deps"] = items
+	evidence["modules_in_cycles_pct"] = items
 }
 
-// describeCycleGroup names the members of a group in the order given, without arrows:
-// the order is alphabetical and says nothing about who imports whom.
-func describeCycleGroup(group []string) string {
+// describeCycleGroup says how large a group is among all modules, because a high share can
+// mean only two files in a small project. It names the members in the order given, without
+// arrows: the order is alphabetical and says nothing about who imports whom.
+func describeCycleGroup(group []string, allModules int) string {
 	shown := capLimit(len(group), cycleMembersShown)
-	text := fmt.Sprintf("%d modules depend on each other: %s", len(group), strings.Join(group[:shown], ", "))
+	text := fmt.Sprintf("%d of %d modules depend on each other: %s", len(group), allModules, strings.Join(group[:shown], ", "))
 	if more := len(group) - shown; more > 0 {
 		text += fmt.Sprintf(" and %d more", more)
 	}

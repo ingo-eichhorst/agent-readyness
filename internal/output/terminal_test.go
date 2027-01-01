@@ -55,6 +55,7 @@ func newTestAnalysisResults() []*types.AnalysisResult {
 					AvgDirectoryDepth: 1.5,
 					ModuleFanout:      types.MetricSummary{Avg: 2.0, Max: 4},
 					CircularDeps:      nil,
+					ModuleCount:       4,
 					DeadExports: []types.DeadExport{
 						{Package: "util", Name: "Unused", File: "util.go", Line: 15, Kind: "func"},
 					},
@@ -211,7 +212,7 @@ func TestRenderSummaryWithMetrics(t *testing.T) {
 		"Max directory depth:",
 		"Avg directory depth:",
 		"Avg module fanout:",
-		"Circular deps:",
+		"Modules in cycles:   0.0% (0 of 4)",
 		"Dead exports:",
 	}
 	for _, check := range c3Checks {
@@ -969,6 +970,21 @@ func TestTierColor(t *testing.T) {
 				t.Error("tierColor should not return nil")
 			}
 		})
+	}
+}
+
+// A share needs the numbers behind it: 25% can be two files. Without modules there is none.
+func TestRenderC3_ModulesInCycles(t *testing.T) {
+	for want, m := range map[string]*types.C3Metrics{
+		"  Modules in cycles:   25.0% (2 of 8)\n": {ModuleCount: 8, CircularDeps: [][]string{{"a.py", "b.py"}}},
+		"  Modules in cycles:   0.0% (0 of 8)\n":  {ModuleCount: 8},
+		"  Modules in cycles:   n/a\n":            {},
+	} {
+		var out bytes.Buffer
+		renderC3(&out, &types.AnalysisResult{Metrics: map[string]types.CategoryMetrics{"c3": m}}, false)
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output misses %q:\n%s", want, out.String())
+		}
 	}
 }
 

@@ -23,7 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - The `version` of the JSON output is `"4"` instead of `"3"`, because of the new `mmi` object. All other fields stay as they are
-- `circular_deps` and `module_fanout_avg` name Python and TypeScript files by their path (`pkg/a.py`, `src/a.ts`) and not by their module name (`pkg.a`, `src/a`)
+- C3 scores circular dependencies by the share of modules in cycles. `modules_in_cycles_pct` replaces `circular_deps`, the number of cycles, and keeps its weight of 25%. Scores can move in both directions: a large tangle now costs more, a few small cycles in a large project cost less (#77)
+  - A module is a file in Python and TypeScript and a package in Go. The modules of all languages count together. Without any module, or if a Python or TypeScript file could not be read, the metric is not available
+  - 0% scores 10, 2.5% scores 9, 10% scores 6, and from 22.5% on it scores 1, with lines between them. These are the limits of criterion 2.2.1 of the MMI by Carola Lilienthal
+  - In a small project a cycle weighs a lot: 2 of 8 files are 25%. So the terminal shows the numbers behind the share, and the evidence names the largest groups of modules that depend on each other, each with its size, the number of all modules and its first members. `--verbose` lists all members
+  - `.arsrc.yml` with the old name gets a warning with the new one. Such an entry never had an effect, and it has none under the new name either
+- `modules_in_cycles_pct` and `module_fanout_avg` name Python and TypeScript files by their path (`pkg/a.py`, `src/a.ts`) and not by their module name (`pkg.a`, `src/a`)
 
 ### Fixed
 - `lib.ts` and `lib/index.ts`, or `pkg.py` and `pkg/__init__.py`, were one file in the import graph, which could show a cycle that does not exist (#94)
@@ -34,13 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Python: `test.py`, `tests.py`, `tests_*.py`. TypeScript: `test.ts`, `*_test.ts`, `*.e2e-spec.ts`, `*.cy.ts`, and the type-definition tests `*.test-d.ts`, `*.spec-d.ts`, `*.tst.ts`, files below `test-d/` and `*.test.ts` in `__typetests__/` or `typetests/`. A file called `test` below a directory `commands` stays source code
   - File discovery and all analyzers share one rule per language, so `conftest.py` and files below `__tests__/` are test files in C2 and C4 too
   - A type-definition test counts in the test-to-code ratio and the test file ratio. It does not count in test isolation and assertion density, because nothing in it runs. These two metrics are not available if a project has no other test files
-- The import graph behind `circular_deps` and `module_fanout_avg` was missing many imports. C3 scores can move in both directions (#94)
+- The import graph behind `modules_in_cycles_pct` and `module_fanout_avg` was missing many imports. C3 scores can move in both directions (#94)
   - Python: relative imports (`from .b import g`) and `from package import module` are followed
   - Python: a package below `src/` is found under its own name, as in `from pkg.b import g` for `src/pkg/b.py`. This does not apply to a `src` folder that is a package itself
   - TypeScript: `export ... from`, `import("./b")` and `import b = require("./b")` are followed, and so are imports of a `.d.ts` file by its bare name
   - TypeScript: `paths` and `baseUrl` from the nearest `tsconfig.json` are followed, with `extends` and `references`. Aliases that stand only in `tsconfig.app.json` count, as in projects made with Vite
   - Test files are no longer part of the graph
-- `circular_deps` counts groups of files that depend on each other, not the loops a search happens to meet. One group counts as 1 whatever its size, so the number drops in repositories with a large tangle. The evidence names the size and the first members of each group, `--verbose` lists all members (#94)
 - Two scans of the same files give the same output, byte for byte, in the terminal and in JSON (with `--no-llm`). Before, the order of languages, the choice of evidence among entries of equal rank and the last digit of some scores changed from run to run (#94)
   - Evidence of equal rank comes by file, then by line. `temporal_coupling_pct` names the strongest pairs first
   - The staleness of a repository counts up to the start of the day (UTC), so its C5 score changes once a day and not with every scan

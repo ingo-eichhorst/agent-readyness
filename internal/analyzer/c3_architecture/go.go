@@ -50,12 +50,19 @@ func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.Anal
 	}
 
 	metrics.Graph = arstypes.NewCodeGraph()
-	complete := true
+	complete, cyclesKnown := true, true
 	for _, target := range targets {
-		complete = a.analyzeTarget(target, metrics) && complete
+		if !a.analyzeTarget(target, metrics) {
+			complete = false
+			// Files that could not be read can hide a cycle. Go packages cannot.
+			cyclesKnown = cyclesKnown && target.Language == arstypes.LangGo
+		}
 	}
 	if !complete {
 		metrics.Graph = nil // a part of the code must not pass for the whole
+	}
+	if !cyclesKnown {
+		metrics.ModuleCount = 0
 	}
 
 	return &arstypes.AnalysisResult{
@@ -107,7 +114,7 @@ func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *ars
 // mergeTargetMetrics merges language-specific analysis results into the combined metrics.
 func mergeTargetMetrics(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, dead []arstypes.DeadExport, maxDepth int, avgDepth float64, srcFiles []*parser.ParsedTreeSitterFile) {
 	mergeDepthMetrics(metrics, maxDepth, avgDepth)
-	mergeCycleDeps(metrics, graph)
+	mergeCycleDeps(metrics, graph, len(srcFiles))
 	mergeFanoutMetrics(metrics, graph, len(srcFiles))
 	addImportGraph(metrics.Graph, srcFiles, graph)
 	metrics.DeadExports = append(metrics.DeadExports, dead...)
@@ -123,10 +130,14 @@ func mergeDepthMetrics(metrics *arstypes.C3Metrics, maxDepth int, avgDepth float
 	}
 }
 
-// mergeCycleDeps appends the groups of files that depend on each other.
-func mergeCycleDeps(metrics *arstypes.C3Metrics, graph *shared.ImportGraph) {
+// mergeCycleDeps adds the groups of files that depend on each other, largest first across
+// all languages, and counts all files. The graph lists only files that import others, so
+// it does not know their number.
+func mergeCycleDeps(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, srcFileCount int) {
 	cycles := detectCircularDeps(graph)
 	metrics.CircularDeps = append(metrics.CircularDeps, cycles...)
+	slices.SortStableFunc(metrics.CircularDeps, func(a, b []string) int { return len(b) - len(a) })
+	metrics.ModuleCount += srcFileCount
 }
 
 // mergeFanoutMetrics computes module fanout from an import graph and merges into metrics.
@@ -175,6 +186,7 @@ func (a *C3Analyzer) analyzeGoC3() *arstypes.C3Metrics {
 		AvgDirectoryDepth: avgDepth,
 		ModuleFanout:      fanout,
 		CircularDeps:      cycles,
+		ModuleCount:       countModules(srcPkgs),
 		ImportComplexity:  importComp,
 		DeadExports:       deadExports,
 	}
@@ -189,6 +201,18 @@ func filterSourcePackages(pkgs []*parser.ParsedPackage) []*parser.ParsedPackage 
 		}
 	}
 	return result
+}
+
+// countModules counts the packages that have code. A folder with nothing but tests or
+// generated files is a package without files.
+func countModules(pkgs []*parser.ParsedPackage) int {
+	count := 0
+	for _, pkg := range pkgs {
+		if len(pkg.GoFiles) > 0 {
+			count++
+		}
+	}
+	return count
 }
 
 // analyzeDirectoryDepth computes the max and average directory depth relative to module root.

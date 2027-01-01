@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -94,6 +95,7 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 		p.SetStatusWriter(status)
 		if projectCfg != nil {
 			p.SetArchitecture(projectCfg.Architecture)
+			warnProjectConfig(status, projectCfg.RenamedMetrics())
 		}
 
 		// Show CLI status and handle LLM feature enablement
@@ -125,8 +127,7 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 			p.SetBadgeOutput(true)
 		}
 
-		err = p.Run(dir)
-		if err != nil {
+		if err := p.Run(dir); err != nil {
 			spinner.Stop("") // clear spinner before error
 			return err
 		}
@@ -139,6 +140,13 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 
 		return nil
 	},
+}
+
+// warnProjectConfig prints what is wrong in .arsrc.yml but does not end the scan.
+func warnProjectConfig(w io.Writer, messages []string) {
+	for _, message := range messages {
+		fmt.Fprintf(w, "Warning: project config: %s\n", message)
+	}
 }
 
 // llmStatusText says whether LLM features are on. With --no-llm it does not mention

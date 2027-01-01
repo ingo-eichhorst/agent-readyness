@@ -128,10 +128,6 @@ const (
 	FanoutWeak     = 10.0
 	FanoutCritical = 15.0
 
-	CircDepsAdequate = 3.0
-	CircDepsPoor     = 5.0
-	CircDepsCritical = 10.0
-
 	ImportCompGood     = 4.0
 	ImportCompAdequate = 6.0
 	ImportCompCritical = 8.0
@@ -264,7 +260,7 @@ type tierConfig struct {
 // Categories are stored in a map keyed by category identifier (e.g., "C1", "C2").
 type ScoringConfig struct {
 	Categories map[string]CategoryConfig `yaml:"categories"`
-	Tiers      []tierConfig             `yaml:"tiers"`
+	Tiers      []tierConfig              `yaml:"tiers"`
 }
 
 // Category returns the CategoryConfig for the given category name.
@@ -480,15 +476,9 @@ func defaultC3Config() CategoryConfig {
 				},
 			},
 			{
-				Name:   "circular_deps",
-				Weight: MetricWeightHigh,
-				Breakpoints: []Breakpoint{
-					{Value: 0, Score: ScoreExcellent},
-					{Value: 1, Score: ScoreAdequate},
-					{Value: CircDepsAdequate, Score: ScoreWeak},
-					{Value: CircDepsPoor, Score: ScoreVeryPoor},
-					{Value: CircDepsCritical, Score: ScoreMinimum},
-				},
+				Name:        "modules_in_cycles_pct",
+				Weight:      MetricWeightHigh,
+				Breakpoints: cycleShareBreakpoints(),
 			},
 			{
 				Name:   "import_complexity_avg",
@@ -513,6 +503,26 @@ func defaultC3Config() CategoryConfig {
 				},
 			},
 		},
+	}
+}
+
+// cycleShareBreakpoints returns the limits for the share of modules in cycles, in percent.
+// They are those of criterion 2.2.1 in package mmi, which Carola Lilienthal published
+// (Langlebige Software-Architekturen, 4th edition, 2024, table 11-1). The MMI uses them as
+// steps, and here there are lines between them. Its last limit, 25% for a score of 0, is
+// left out because scores start at 1 here.
+func cycleShareBreakpoints() []Breakpoint {
+	return []Breakpoint{
+		{Value: 0, Score: 10},
+		{Value: 2.5, Score: 9},
+		{Value: 5, Score: 8},
+		{Value: 7.5, Score: 7},
+		{Value: 10, Score: 6},
+		{Value: 12.5, Score: 5},
+		{Value: 15, Score: 4},
+		{Value: 17.5, Score: 3},
+		{Value: 20, Score: 2},
+		{Value: 22.5, Score: 1},
 	}
 }
 
@@ -791,10 +801,20 @@ func defaultTiers() []tierConfig {
 	}
 }
 
+// RenamedMetric says what has replaced a metric that older configs can still name. It
+// returns "" for every other name.
+func RenamedMetric(name string) string {
+	if name == "circular_deps" {
+		return `"circular_deps" is now "modules_in_cycles_pct", the share of modules in cycles in percent and no longer a count`
+	}
+	return ""
+}
+
 // LoadConfig loads a ScoringConfig from a YAML file at path.
 // If path is empty, returns DefaultConfig().
 // The YAML is unmarshaled into a copy of DefaultConfig so that
 // missing fields retain their default values.
+// A renamed metric is an error: nothing measures it, so it would always score its best.
 func LoadConfig(path string) (*ScoringConfig, error) {
 	if path == "" {
 		return DefaultConfig(), nil
@@ -808,6 +828,13 @@ func LoadConfig(path string) (*ScoringConfig, error) {
 	cfg := DefaultConfig()
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse scoring config: %w", err)
+	}
+	for _, category := range cfg.Categories {
+		for _, metric := range category.Metrics {
+			if renamed := RenamedMetric(metric.Name); renamed != "" {
+				return nil, fmt.Errorf("invalid scoring config: %s; rename it and give it new breakpoints", renamed)
+			}
+		}
 	}
 
 	return cfg, nil

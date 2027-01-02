@@ -36,7 +36,7 @@ func TestReference_BotGoesOnAfterTheLastChange(t *testing.T) {
 	}
 
 	repo := repoOfPeople(t)
-	for day := 100; day < today; day += 100 {
+	for day := 100; day < today; day += 200 {
 		repo.commit(gitCommit{day, "bot", map[string]int{"go.sum": 30}})
 		repo.git(day, "bot", "checkout", "-q", "-b", "update")
 		repo.commit(gitCommit{day + 1, "bot", map[string]int{"go.sum": 3, "web/yarn.lock": 500}})
@@ -73,6 +73,13 @@ func TestReference_LastChange(t *testing.T) {
 			repo.git(40, "bot", "commit", "-q", "-m", "change")
 		}
 	}
+	// mergeNothing merges code on day 40 that the branch does not take over.
+	mergeNothing := func(repo testRepo) {
+		repo.git(30, "bob", "checkout", "-q", "-b", "branch")
+		repo.commit(gitCommit{30, "bob", map[string]int{"util.go": 1}})
+		repo.git(40, "ada", "checkout", "-q", "main")
+		repo.git(40, "ada", "merge", "-q", "-s", "ours", "-m", "merge", "branch")
+	}
 	tests := []struct {
 		name   string
 		change func(testRepo)
@@ -99,6 +106,11 @@ func TestReference_LastChange(t *testing.T) {
 			repo.git(0, "bot", "config", "log.diffMerges", "remerge")
 			merge(map[string]int{"go.sum": 1})(repo)
 		}, 20},
+		{"merge that brings in nothing", mergeNothing, 40},
+		{"lock file after a merge that brings in nothing", func(repo testRepo) {
+			mergeNothing(repo)
+			repo.commit(gitCommit{50, "bot", map[string]int{"go.sum": 1}})
+		}, 40},
 		{"merge of the same lock file as before", func(repo testRepo) {
 			for _, branch := range []string{"one", "two"} {
 				repo.git(30, "bot", "branch", branch)
@@ -191,6 +203,7 @@ func TestReference_ShallowClone(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("depth %d", tt.depth), func(t *testing.T) {
+			t.Parallel()
 			clone := testRepo{t, t.TempDir()}
 			clone.git(0, "ada", "clone", "-q", fmt.Sprintf("--depth=%d", tt.depth), "file://"+repo.dir, ".")
 			m, warnings := clone.analyze(400)

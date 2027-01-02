@@ -34,11 +34,12 @@ type BenchmarkRepo struct {
 	Size               string     `yaml:"size"`
 	ExpectedQuality    string     `yaml:"expected_quality"`
 	ExpectedScoreRange [2]float64 `yaml:"expected_score_range"`
+	ReferenceDate      time.Time  `yaml:"reference_date"` // today's date for C5; without it, the one of BenchmarkConfig
 }
 
 // BenchmarkConfig is the top-level structure of benchmark.yaml.
 type BenchmarkConfig struct {
-	ReferenceDate time.Time       `yaml:"reference_date"` // today's date for C5
+	ReferenceDate time.Time       `yaml:"reference_date"` // for the repos without their own
 	Repos         []BenchmarkRepo `yaml:"repos"`
 }
 
@@ -111,7 +112,7 @@ func TestBenchmarkRepos(t *testing.T) {
 			fmt.Fprintf(os.Stderr, "[%d/%d] analyzing %s (%s, %s)...\n", startIdx, total, repo.Name, repo.Language, repo.Size)
 
 			start := time.Now()
-			scored, scanErr := scanCheckout(repo, reposDir, cfg.ReferenceDate)
+			scored, scanErr := scanCheckout(repo, reposDir)
 
 			r := result{name: repo.Name, lang: repo.Language}
 
@@ -137,6 +138,10 @@ func TestBenchmarkRepos(t *testing.T) {
 						r.pass = true
 					}
 				}
+				// With -update too: new golden files must not hide that a score left its range.
+				if rangeErr := checkRange(repo, golden.CompositeScore); rangeErr != nil && r.errMsg == "" {
+					r.errMsg, r.pass = rangeErr.Error(), false
+				}
 			}
 
 			elapsed := time.Since(start)
@@ -148,7 +153,7 @@ func TestBenchmarkRepos(t *testing.T) {
 			mu.Unlock()
 
 			if r.errMsg != "" {
-				fmt.Fprintf(os.Stderr, "[%d/%d] %s: %.2f FAIL (expected %.0f–%.0f) [%s]\n",
+				fmt.Fprintf(os.Stderr, "[%d/%d] %s: %.2f FAIL (expected %g–%g) [%s]\n",
 					idx, total, repo.Name, r.score,
 					repo.ExpectedScoreRange[0], repo.ExpectedScoreRange[1],
 					elapsed.Round(time.Millisecond))
@@ -206,12 +211,24 @@ func loadConfig(path string) (*BenchmarkConfig, error) {
 	if cfg.ReferenceDate.IsZero() {
 		return nil, fmt.Errorf("reference_date is missing")
 	}
-	for _, repo := range cfg.Repos {
+	for i, repo := range cfg.Repos {
 		if repo.Commit == "" {
 			return nil, fmt.Errorf("%s: commit is missing", repo.Name)
 		}
+		if repo.ReferenceDate.IsZero() {
+			cfg.Repos[i].ReferenceDate = cfg.ReferenceDate
+		}
 	}
 	return &cfg, nil
+}
+
+// checkRange returns an error if a score is outside of the expected range of its repo.
+func checkRange(repo BenchmarkRepo, score float64) error {
+	low, high := repo.ExpectedScoreRange[0], repo.ExpectedScoreRange[1]
+	if score < low || score > high {
+		return fmt.Errorf("composite_score %.2f is outside of expected_score_range [%g, %g]", score, low, high)
+	}
+	return nil
 }
 
 // cloneRepos clones repos in parallel, skipping if already at the correct commit.
@@ -327,10 +344,10 @@ func runGit(dir string, args ...string) (string, error) {
 // as gg, loads only as a part of another module. So ARS scans a copy of it in a module with
 // the go.mod of ARS, wherever reposDir is. The path of the copy in that module is fixed,
 // because the directory depth counts from the root of the module.
-func scanCheckout(repo BenchmarkRepo, reposDir string, referenceDate time.Time) (*GoldenFile, error) {
+func scanCheckout(repo BenchmarkRepo, reposDir string) (*GoldenFile, error) {
 	dir := filepath.Join(reposDir, repo.Language, repo.Name)
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); repo.Language != "go" || err == nil {
-		return scanRepo(dir, referenceDate)
+		return scanRepo(dir, repo.ReferenceDate)
 	}
 
 	module, err := os.MkdirTemp("", "ars-benchmark-")
@@ -351,7 +368,7 @@ func scanCheckout(repo BenchmarkRepo, reposDir string, referenceDate time.Time) 
 	if err := os.CopyFS(copied, os.DirFS(dir)); err != nil {
 		return nil, fmt.Errorf("copy %s: %w", dir, err)
 	}
-	return scanRepo(copied, referenceDate)
+	return scanRepo(copied, repo.ReferenceDate)
 }
 
 // scanRepo runs the ARS pipeline on a directory with LLM disabled and with

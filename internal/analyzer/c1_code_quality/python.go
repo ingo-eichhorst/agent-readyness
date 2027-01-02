@@ -12,8 +12,6 @@ import (
 var pyDupConfig = langDupConfig{
 	blockKinds: []string{"block", "module"},
 	skipKinds:  []string{"comment", "newline", ""},
-	callKind:   "call",
-	assignKind: "assignment",
 }
 
 // pyAnalyzeFunctions extracts per-function complexity and line count from Python files.
@@ -190,4 +188,3 @@ func pyComputeComplexity(funcNode *tree_sitter.Node) int {
 	walk(body)
 	return complexity
 }
-

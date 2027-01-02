@@ -1,11 +1,9 @@
 package c1
 
 import (
-	"encoding/binary"
 	"fmt"
 	"go/ast"
 	"go/token"
-	"hash/fnv"
 	"os"
 	"path/filepath"
 	"strings"
@@ -467,7 +465,7 @@ func collectStatementSequences(pkgs []*parser.ParsedPackage) ([]dupSeq, int) {
 			hashes := hashFileStatements(f)
 			ast.Inspect(f, func(n ast.Node) bool {
 				if block, ok := n.(*ast.BlockStmt); ok {
-					sequences = collectBlockWindows(pkg.Fset, block.List, hashes, sequences)
+					sequences = appendWindows(sequences, goStatements(pkg.Fset, block.List, hashes))
 				}
 				return true
 			})
@@ -476,32 +474,17 @@ func collectStatementSequences(pkgs []*parser.ParsedPackage) ([]dupSeq, int) {
 	return sequences, totalLines
 }
 
-// collectBlockWindows generates the sliding windows over the statements of a single block.
-// The hash of a window is the hash of the hashes of its statements, so a window that is
-// one statement longer only adds that one.
-func collectBlockWindows(fset *token.FileSet, stmts []ast.Stmt, hashes map[ast.Stmt]uint64, sequences []dupSeq) []dupSeq {
-	window := fnv.New64a()
-	var stmtHash [8]byte
-	for i := 0; i <= len(stmts)-dupMinStatements; i++ {
-		start := fset.Position(stmts[i].Pos())
-		window.Reset()
-		for j := i; j < min(i+dupMaxWindowSize, len(stmts)); j++ {
-			binary.BigEndian.PutUint64(stmtHash[:], hashes[stmts[j]])
-			window.Write(stmtHash[:])
-			if j-i+1 < dupMinStatements {
-				continue
-			}
-			endLine := fset.Position(stmts[j].End()).Line
-			if endLine-start.Line+1 < dupMinLines {
-				continue
-			}
-			sequences = append(sequences, dupSeq{
-				hash:      window.Sum64(),
-				file:      start.Filename,
-				startLine: start.Line,
-				endLine:   endLine,
-			})
+// goStatements returns the statements of a block as the duplicate search needs them.
+func goStatements(fset *token.FileSet, stmts []ast.Stmt, hashes map[ast.Stmt]uint64) []dupStmt {
+	result := make([]dupStmt, len(stmts))
+	for i, stmt := range stmts {
+		start := fset.Position(stmt.Pos())
+		result[i] = dupStmt{
+			hash:      hashes[stmt],
+			file:      start.Filename,
+			startLine: start.Line,
+			endLine:   fset.Position(stmt.End()).Line,
 		}
 	}
-	return sequences
+	return result
 }

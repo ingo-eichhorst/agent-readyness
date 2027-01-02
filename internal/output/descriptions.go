@@ -214,7 +214,7 @@ var metricDescriptions = map[string]metricDescription{
 		Brief:     "Percentage of duplicated code. Less duplication means fewer places to update when agents make changes (Fowler et al., 1999).",
 		Threshold: defaultExpandThreshold,
 		Detailed: `<h4>Definition</h4>
-<p>The percentage of code that appears multiple times in the codebase, typically measured as duplicate sequences of 6+ lines or tokens. Includes exact duplicates and near-duplicates with minor variations.</p>
+<p>The percentage of code that appears multiple times in the codebase, measured as sequences of at least 3 statements and 6 lines. A copy may have other names for variables, functions and types. Names after a dot, operators and literals have to be the same. Comments do not matter.</p>
 
 <h4>Why It Matters for AI Agents</h4>
 <p>When agents identify a bug or make an improvement, duplicated code requires the same change in multiple locations. Agents may miss some instances, leading to inconsistent behavior. Additionally, duplicates consume context window space without adding new information.</p>

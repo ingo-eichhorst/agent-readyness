@@ -5,6 +5,8 @@ package c1
 
 import (
 	"cmp"
+	"encoding/binary"
+	"hash/fnv"
 	"slices"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
@@ -31,6 +33,41 @@ func (s dupSeq) lineCount() int {
 // one starts is not an overlap.
 func (s dupSeq) overlaps(other dupSeq) bool {
 	return s.file == other.file && s.startLine < other.endLine && other.startLine < s.endLine
+}
+
+// dupStmt is a statement of a block. Statements with the same hash are copies.
+type dupStmt struct {
+	hash      uint64
+	file      string
+	startLine int
+	endLine   int
+}
+
+// appendWindows appends the sequences that the statements of one block form: every window of
+// dupMinStatements to dupMaxWindowSize statements that spans at least dupMinLines lines.
+// The hash of a window is the hash of the hashes of its statements, so a window that is
+// one statement longer only adds that one.
+func appendWindows(sequences []dupSeq, stmts []dupStmt) []dupSeq {
+	window := fnv.New64a()
+	var stmtHash [8]byte
+	for i := 0; i <= len(stmts)-dupMinStatements; i++ {
+		first := stmts[i]
+		window.Reset()
+		for j := i; j < min(i+dupMaxWindowSize, len(stmts)); j++ {
+			binary.BigEndian.PutUint64(stmtHash[:], stmts[j].hash)
+			window.Write(stmtHash[:])
+			if j-i+1 < dupMinStatements || stmts[j].endLine-first.startLine+1 < dupMinLines {
+				continue
+			}
+			sequences = append(sequences, dupSeq{
+				hash:      window.Sum64(),
+				file:      first.file,
+				startLine: first.startLine,
+				endLine:   stmts[j].endLine,
+			})
+		}
+	}
+	return sequences
 }
 
 // findDuplicates compares sequences by hash. Two sequences with the same hash that do

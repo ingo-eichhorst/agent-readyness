@@ -32,51 +32,58 @@ func findReference(rootDir string, today time.Time, limit time.Duration) (*refer
 	defer cancel()
 
 	var search referenceSearch
-	err := readGit(referenceCommand(ctx, rootDir), cancel, func(output io.Reader) error {
-		err := search.read(output)
-		if search.found {
-			cancel() // the rest of the history is not needed
-		}
-		return err
-	})
-	if !search.found && err == nil && search.searched > 0 {
-		search.found = !search.commit.onlyLockFiles() // the first commit of the history
+	err := search.run(ctx, rootDir)
+	shallow := false
+	if err == nil && search.found && search.searched > 1 && search.parents == 0 {
+		shallow, err = isShallow(ctx, rootDir)
 	}
 
 	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	switch {
-	case search.found:
-		date, err := strconv.ParseInt(search.stamp, 10, 64)
-		if err != nil {
-			return &reference{search.commit.Hash, today}, todayWarning(err, false, limit)
-		}
-		return &reference{search.commit.Hash, time.Unix(date, 0)}, ""
 	case search.searched == 0:
-		if err == nil {
-			err = errors.New("git log shows no commit")
-		}
 		return &reference{"HEAD", today}, todayWarning(err, timedOut, limit)
-	case err == nil:
+	case err != nil:
+		return nil, searchWarning(err, timedOut, limit, search.searched)
+	case shallow:
+		// The oldest commit of a shallow clone seems to add all files. What it really changed is
+		// not known. If it is HEAD, it still counts, because nothing says that it is a lock file.
+		return nil, fmt.Sprintf("the last commit that changes more than lock files is not known, because "+
+			"this clone is shallow. Commits searched: %d. C5 has no score. It needs more of the history, "+
+			"for example with git fetch --unshallow.", search.searched)
+	case !search.found:
 		return nil, "no commit changes anything but lock files, which do not count. C5 has no score."
 	}
-	return nil, searchWarning(err, timedOut, limit, search.searched)
+
+	date, err := strconv.ParseInt(search.stamp, 10, 64)
+	if err != nil {
+		return &reference{search.commit.Hash, today}, todayWarning(err, false, limit)
+	}
+	return &reference{search.commit.Hash, time.Unix(date, 0)}, ""
+}
+
+// isShallow tells whether the history of the clone ends before its real beginning.
+func isShallow(ctx context.Context, rootDir string) (bool, error) {
+	cmd := exec.CommandContext(ctx, "git", "rev-parse", "--is-shallow-repository")
+	cmd.Dir = rootDir
+	output, err := cmd.Output()
+	return strings.TrimSpace(string(output)) == "true", err
 }
 
 // referenceCommand lists the commits from HEAD backwards with the names of their files.
 //
 //   - A merge shows what it brings into the branch, and the branch it merges is not followed
 //     (--first-parent, and -m for git before 2.31). So a merge counts with its own date if it
-//     brings in other changes, and one that only brings in lock files is skipped as a whole.
-//     The setting replaces that of the user, which can hide the files of a merge.
-//   - Only names are read, not the contents. This is fast, and a partial clone has to fetch
-//     nothing. A search for renames would need the contents.
+//     brings in other changes, and one that brings in only lock files or nothing is skipped as a
+//     whole. The setting replaces that of the user, which can hide the files of a merge.
+//   - Only names are read, not the contents. This is fast, and a clone without the contents
+//     (--filter=blob:none) has to fetch nothing. A search for renames would need them.
 func referenceCommand(ctx context.Context, rootDir string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", "-c", "log.diffMerges=first-parent", "log",
 		"--first-parent", "-m",
 		"--root", // also show the files of the first commit
 		"--name-status",
 		"--no-renames",
-		"--format=%H %at",
+		"--format=%H %at %P",
 	)
 	cmd.Dir = rootDir
 	return cmd
@@ -86,8 +93,33 @@ func referenceCommand(ctx context.Context, rootDir string) *exec.Cmd {
 type referenceSearch struct {
 	commit   *commitInfo // the last one read
 	stamp    string      // its date, as git printed it
+	parents  int         // and the number of its parents
 	searched int         // commits read, with the last one
 	found    bool
+}
+
+// run searches the history from HEAD backwards. Without an error it was successful, or it has
+// read the whole history.
+func (s *referenceSearch) run(ctx context.Context, rootDir string) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	err := readGit(referenceCommand(ctx, rootDir), stop, func(output io.Reader) error {
+		err := s.read(output)
+		if s.found {
+			stop() // the rest of the history is not needed
+		}
+		return err
+	})
+	switch {
+	case s.found:
+		return nil
+	case err != nil:
+		return err
+	case s.searched == 0:
+		return errors.New("git log shows no commit")
+	}
+	s.found = !s.skip() // the first commit of the history, which is complete now
+	return nil
 }
 
 // read takes the output of referenceCommand. It can end without a commit that is found,
@@ -108,18 +140,26 @@ func (s *referenceSearch) read(output io.Reader) error {
 			}
 			continue
 		}
-		hash, stamp, _ := strings.Cut(line, " ")
+		hash, rest, _ := strings.Cut(line, " ")
 		if len(hash) < gitSHAMinLength {
 			continue // a blank line
 		}
-		if s.commit != nil && !s.commit.onlyLockFiles() {
-			s.found = true // a commit without files
+		if s.commit != nil && !s.skip() {
+			s.found = true
 			return nil
 		}
-		s.commit, s.stamp = &commitInfo{Hash: hash}, stamp
+		stamp, parents, _ := strings.Cut(rest, " ")
+		s.commit, s.stamp, s.parents = &commitInfo{Hash: hash}, stamp, len(strings.Fields(parents))
 		s.searched++
 	}
 	return scanner.Err()
+}
+
+// skip tells whether the commit, with all its files read, does not count: it changes only
+// lock files, or it is a merge that brings in nothing. Another commit without files counts.
+func (s *referenceSearch) skip() bool {
+	noFiles := !s.commit.hasLockFile && !s.commit.hasOtherFile
+	return s.commit.onlyLockFiles() || (noFiles && s.parents > 1)
 }
 
 // completeLines splits into lines and drops an end without a line break: if git was

@@ -99,6 +99,18 @@ func TestReference_LastChange(t *testing.T) {
 			repo.git(0, "bot", "config", "log.diffMerges", "remerge")
 			merge(map[string]int{"go.sum": 1})(repo)
 		}, 20},
+		{"merge of the same lock file as before", func(repo testRepo) {
+			for _, branch := range []string{"one", "two"} {
+				repo.git(30, "bot", "branch", branch)
+			}
+			for _, branch := range []string{"one", "two"} {
+				repo.git(30, "bot", "checkout", "-q", branch)
+				repo.commit(gitCommit{30, "bot", map[string]int{"go.sum": 1}})
+			}
+			repo.git(40, "bot", "checkout", "-q", "main")
+			repo.git(40, "bot", "merge", "-q", "--no-ff", "-m", "merge", "one")
+			repo.git(41, "bot", "merge", "-q", "--no-ff", "-m", "merge", "two") // brings in nothing
+		}, 20},
 		{"merge of a lock file and of code that was taken back", func(repo testRepo) {
 			repo.git(30, "bot", "checkout", "-q", "-b", "update")
 			repo.commit(gitCommit{30, "bot", map[string]int{"util.go": 1}})
@@ -161,6 +173,41 @@ func TestReference_OnlyLockFilesInHistory(t *testing.T) {
 	}
 }
 
+// The oldest commit of a shallow clone seems to add all files. It counts only if it is HEAD.
+func TestReference_ShallowClone(t *testing.T) {
+	repo := repoOfPeople(t)
+	repo.commit(gitCommit{300, "bot", map[string]int{"go.sum": 1}})
+	repo.commit(gitCommit{310, "bot", map[string]int{"go.sum": 1}})
+	tests := []struct {
+		depth     int
+		available bool
+		last      int // day from which staleness counts
+	}{
+		{1, true, 310},
+		{2, false, 0},
+		{3, false, 0},
+		{4, true, 20},
+		{99, true, 20},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("depth %d", tt.depth), func(t *testing.T) {
+			clone := testRepo{t, t.TempDir()}
+			clone.git(0, "ada", "clone", "-q", fmt.Sprintf("--depth=%d", tt.depth), "file://"+repo.dir, ".")
+			m, warnings := clone.analyze(400)
+			if m.Available != tt.available {
+				t.Fatalf("metrics = %+v, want available = %v", *m, tt.available)
+			}
+			if !tt.available {
+				checkWarning(t, warnings, "this clone is shallow", fmt.Sprintf("Commits searched: %d. C5 has no score.", tt.depth))
+				return
+			}
+			if want := monthsUntil(400, tt.last); m.RepoStalenessMonths != want || len(warnings) != 0 {
+				t.Errorf("staleness = %v with warnings %q, want %v", m.RepoStalenessMonths, warnings, want)
+			}
+		})
+	}
+}
+
 // If the search reads nothing, the history starts at HEAD, also if there is a file called HEAD.
 func TestReference_FileWithTheNameHead(t *testing.T) {
 	repo := newTestRepo(t)
@@ -177,7 +224,8 @@ func TestReference_FileWithTheNameHead(t *testing.T) {
 
 // lockCommit is what git prints for a commit in which a bot updates a lock file.
 func lockCommit(digit string) string {
-	return fmt.Sprintf("%s %d\n\nM\tgo.sum\n", strings.Repeat(digit, gitSHAMinLength), commitTime)
+	return fmt.Sprintf("%s %d %s\n\nM\tgo.sum\n",
+		strings.Repeat(digit, gitSHAMinLength), commitTime, strings.Repeat("e", gitSHAMinLength))
 }
 
 // printing returns shell commands that print the text and then run the others.

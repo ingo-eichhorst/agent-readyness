@@ -22,9 +22,10 @@ const (
 // Output of the fake git. The commits lie in the time window of a scan today.
 var (
 	commitTime = time.Now().Add(-24 * time.Hour).Unix()
-	headDate   = fmt.Sprintf("printf '%s %d\\n\\nM\\tmain.go\\n'", strings.Repeat("a", gitSHAMinLength), commitTime)
-	closed     = commitHeader("a") + "3\t1\tmain.go\n2\t0\tutil.go\n\n"
-	open       = commitHeader("b") + "5\t5\tmain.go\n7\t0\tsrc/hal" // stops inside src/half.go
+	headDate   = fmt.Sprintf("printf '%s %d %s\\n\\nM\\tmain.go\\n'",
+		strings.Repeat("a", gitSHAMinLength), commitTime, strings.Repeat("e", gitSHAMinLength))
+	closed = commitHeader("a") + "3\t1\tmain.go\n2\t0\tutil.go\n\n"
+	open   = commitHeader("b") + "5\t5\tmain.go\n7\t0\tsrc/hal" // stops inside src/half.go
 )
 
 // commitHeader returns the line that starts a commit. Its hash repeats the digit.

@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `README.md` explains the index, the `architecture` block and the limits
 
 ### Changed
+- ARS is built with the newest Go, now 1.27.5. Go 1.21 or later downloads it by itself. With `GOTOOLCHAIN=local` you have to install it. Go 1.25 no longer gets security fixes
 - The `version` of the JSON output is `"4"` instead of `"3"`, because of the new `mmi` object. All other fields stay as they are
 - C3 scores circular dependencies by the share of modules in cycles. `modules_in_cycles_pct` replaces `circular_deps`, the number of cycles, and keeps its weight of 25%. Scores can move in both directions: a large tangle now costs more, a few small cycles in a large project cost less (#77)
   - A module is a file in Python and TypeScript and a package in Go. The modules of all languages count together. Without any module, or if a Python or TypeScript file could not be read, the metric is not available

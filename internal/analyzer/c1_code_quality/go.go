@@ -443,7 +443,7 @@ func detectModulePath(pkgs []*parser.ParsedPackage) string {
 //
 // Algorithm approach:
 // - Sliding window over statement sequences within each block
-// - Structural hashing ignores variable names and compares everything else, at any depth
+// - Structural hashing ignores identifiers, except behind a dot, and compares everything else at any depth
 // - Groups sequences by hash to find matches across the codebase
 //
 // Thresholds:

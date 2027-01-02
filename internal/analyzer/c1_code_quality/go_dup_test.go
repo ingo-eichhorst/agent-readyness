@@ -82,6 +82,16 @@ func TestCollectStatementSequences_Windows(t *testing.T) {
 	}
 }
 
+// Statements directly below a case are content of the switch and no block of their own.
+func TestCollectStatementSequences_NoWindowsInCases(t *testing.T) {
+	body := strings.Repeat("b()\n", dupMinLines)
+	pkg := parseGoSource(t, "package p\nfunc a() {\nswitch {\ncase c:\n"+body+"case d:\n"+body+"}\n}\n")
+
+	if sequences, _ := collectStatementSequences([]*parser.ParsedPackage{pkg}); len(sequences) != 0 {
+		t.Errorf("got windows %+v, want none", sequences)
+	}
+}
+
 // Every statement of a block needs a hash, otherwise it would match any other without one.
 func TestHashFileStatements_Complete(t *testing.T) {
 	for _, pkg := range loadTestPackages(t, "complexity") {

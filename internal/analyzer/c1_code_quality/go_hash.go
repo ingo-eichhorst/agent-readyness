@@ -18,7 +18,8 @@ type openNode struct {
 // nested in them: bodies, else branches, cases, init statements and function literals.
 //
 // Names of identifiers and comments do not count, so a copy with renamed variables is
-// still a copy. Names after a dot, operators and literals do count.
+// still a copy. That includes names of functions and types, true, false and nil. Names
+// after a dot, operators and literals do count.
 //
 // The bytes of a node are its type, its own properties and the hashes of its children,
 // which all have the same length. So each node is hashed once, however deep it is nested,

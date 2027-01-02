@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 0% scores 10, 2.5% scores 9, 10% scores 6, and from 22.5% on it scores 1, with lines between them. These are the limits of criterion 2.2.1 of the MMI by Carola Lilienthal
   - In a small project a cycle weighs a lot: 2 of 8 files are 25%. So the terminal shows the numbers behind the share, and the evidence names the largest groups of modules that depend on each other, each with its size, the number of all modules and its first members. `--verbose` lists all members
   - `.arsrc.yml` with the old name gets a warning with the new one. Such an entry never had an effect, and it has none under the new name either
+- A scan warns on stderr if `.arsrc.yml` has entries in a `metrics` block. ARS does not apply this block, so its entries change nothing. No version ever applied it, although the entries for 0.0.2 and 1.0.0 below promise custom thresholds for metrics
 - `modules_in_cycles_pct` and `module_fanout_avg` name Python and TypeScript files by their path (`pkg/a.py`, `src/a.ts`) and not by their module name (`pkg.a`, `src/a`)
 
 ### Fixed

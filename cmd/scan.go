@@ -72,6 +72,7 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 			return fmt.Errorf("load project config: %w", err)
 		}
 		if projectCfg != nil {
+			warnProjectConfig(cmd.ErrOrStderr(), projectCfg.Warnings())
 			projectCfg.ApplyToScoringConfig(cfg)
 			// Apply threshold from project config if not set via CLI
 			if threshold == 0 && projectCfg.Scoring.Threshold > 0 {
@@ -95,7 +96,6 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 		p.SetStatusWriter(status)
 		if projectCfg != nil {
 			p.SetArchitecture(projectCfg.Architecture)
-			warnProjectConfig(status, projectCfg.RenamedMetrics())
 		}
 
 		// Show CLI status and handle LLM feature enablement
@@ -142,7 +142,7 @@ Claude CLI is detected. Use --no-llm to disable all LLM features.`,
 	},
 }
 
-// warnProjectConfig prints what is wrong in .arsrc.yml but does not end the scan.
+// warnProjectConfig prints the warnings about .arsrc.yml. They do not end the scan.
 func warnProjectConfig(w io.Writer, messages []string) {
 	for _, message := range messages {
 		fmt.Fprintf(w, "Warning: project config: %s\n", message)

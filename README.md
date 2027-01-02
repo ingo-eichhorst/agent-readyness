@@ -241,6 +241,8 @@ ars scan . --no-llm
 # Output: "LLM features disabled (--no-llm flag)"
 ```
 
+With these features, the Claude CLI reads the scanned code and sends parts of it to the provider of the model. Use `--no-llm` for code that must not leave your computer, and for code that you do not trust (see the [Security Policy](SECURITY.md)).
+
 ### Debug Mode
 
 When investigating C7 Agent Evaluation scores, use debug mode:

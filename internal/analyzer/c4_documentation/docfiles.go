@@ -28,6 +28,9 @@ var (
 	contributingNames = []string{"contributing"}
 )
 
+// exampleFolders are the folders whose code files are examples, the preferred one first.
+var exampleFolders = []string{"examples", "example"}
+
 // docFile is a documentation file below an opened root.
 type docFile struct {
 	path   string // relative to the root, with slashes
@@ -137,6 +140,17 @@ func docsWithEnding(root *os.Root, folder string, entries []fs.DirEntry, names [
 		}
 	}
 	return found
+}
+
+// listFolder returns the entries of a folder, sorted by name. Like readDoc it follows no
+// symlink out of the root, and it lists only folders: opening a pipe could block forever.
+func listFolder(root *os.Root, folder string) ([]fs.DirEntry, error) {
+	if info, err := root.Stat(folder); err != nil {
+		return nil, err
+	} else if !info.IsDir() {
+		return nil, errors.New("not a folder")
+	}
+	return fs.ReadDir(root.FS(), folder)
 }
 
 // readDoc reads the first maxDocBytes of a regular file. Opening a pipe could block forever.

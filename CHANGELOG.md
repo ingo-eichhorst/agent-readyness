@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 0% scores 10, 2.5% scores 9, 10% scores 6, and from 22.5% on it scores 1, with lines between them. These are the limits of criterion 2.2.1 of the MMI by Carola Lilienthal
   - In a small project a cycle weighs a lot: 2 of 8 files are 25%. So the terminal shows the numbers behind the share, and the evidence names the largest groups of modules that depend on each other, each with its size, the number of all modules and its first members. `--verbose` lists all members
   - `.arsrc.yml` with the old name gets a warning with the new one. Such an entry never had an effect, and it has none under the new name either
+- A scan warns on stderr if `.arsrc.yml` has entries in a `metrics` block. ARS does not apply this block, so its entries change nothing. No version ever applied it, although the entries for 0.0.2 and 1.0.0 below promise custom thresholds for metrics
 - `modules_in_cycles_pct` and `module_fanout_avg` name Python and TypeScript files by their path (`pkg/a.py`, `src/a.ts`) and not by their module name (`pkg.a`, `src/a`)
 
 ### Fixed
@@ -64,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Code examples count in reStructuredText (literal blocks, `code-block`, `code` and doctest lines) and in AsciiDoc (`[source]` blocks) too
   - In `.rst` and `.adoc`, markup does not count as words. Markdown is counted as before
   - Only regular files count, and only the first 1 MiB of each. A folder called `CHANGELOG`, an absolute symlink and a symlink that leads out of the folder no longer count. A symlink to a pipe no longer blocks the scan
+- C4 reads the files in `examples/` and `example/` with the same checks as the other documentation files: only regular files below the scanned folder, only the first 1 MiB of each, and no absolute symlinks. A file or folder that fails a check is skipped. This matters only with LLM features, and the examples of most projects stay the same
 - C2 no longer rates type safety too low in these cases, so most scores that change rise (#77)
   - TypeScript: strict mode is found in a `tsconfig.json` with comments or trailing commas, as `tsc --init` and Vite write it, and in a file that it `extends`. Packages such as `@tsconfig/strictest` are still not looked up
   - TypeScript: a config with `strict` and `"strictNullChecks": false` no longer counts as null-safe. Here the score drops

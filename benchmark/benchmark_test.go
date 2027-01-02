@@ -111,8 +111,7 @@ func TestBenchmarkRepos(t *testing.T) {
 			fmt.Fprintf(os.Stderr, "[%d/%d] analyzing %s (%s, %s)...\n", startIdx, total, repo.Name, repo.Language, repo.Size)
 
 			start := time.Now()
-			repoDir := filepath.Join(reposDir, repo.Language, repo.Name)
-			scored, scanErr := scanRepo(repoDir, cfg.ReferenceDate)
+			scored, scanErr := scanCheckout(repo, reposDir, cfg.ReferenceDate)
 
 			r := result{name: repo.Name, lang: repo.Language}
 
@@ -296,8 +295,13 @@ func ensureRepo(dir, url, commit string) error {
 	}
 
 	// Fetch the pinned ref or fail. Any other commit would be scored under the
-	// name of the pin.
-	if _, err := runGit(dir, "fetch", "--depth=500", url, pinnedRef(commit)); err != nil {
+	// name of the pin. A tag is stored under its name too, and only this one, so
+	// that the next run finds it and keeps the checkout.
+	refspec := pinnedRef(commit)
+	if !fullSHA.MatchString(commit) {
+		refspec += ":" + refspec
+	}
+	if _, err := runGit(dir, "fetch", "--depth=500", "--no-tags", url, refspec); err != nil {
 		return fmt.Errorf("git fetch %s at %s: %w", url, commit, err)
 	}
 
@@ -317,6 +321,37 @@ func runGit(dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
+}
+
+// scanCheckout scans the checkout of a repo below reposDir. A Go repo without a go.mod, such
+// as gg, loads only as a part of another module. So ARS scans a copy of it in a module with
+// the go.mod of ARS, wherever reposDir is. The path of the copy in that module is fixed,
+// because the directory depth counts from the root of the module.
+func scanCheckout(repo BenchmarkRepo, reposDir string, referenceDate time.Time) (*GoldenFile, error) {
+	dir := filepath.Join(reposDir, repo.Language, repo.Name)
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); repo.Language != "go" || err == nil {
+		return scanRepo(dir, referenceDate)
+	}
+
+	module, err := os.MkdirTemp("", "ars-benchmark-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(module)
+	for _, name := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join("..", name))
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(module, name), data, 0644); err != nil {
+			return nil, err
+		}
+	}
+	copied := filepath.Join(module, "benchmark", "repos", repo.Language, repo.Name)
+	if err := os.CopyFS(copied, os.DirFS(dir)); err != nil {
+		return nil, fmt.Errorf("copy %s: %w", dir, err)
+	}
+	return scanRepo(copied, referenceDate)
 }
 
 // scanRepo runs the ARS pipeline on a directory with LLM disabled and with

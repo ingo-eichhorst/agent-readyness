@@ -38,7 +38,8 @@ type scoringOverrides struct {
 	Threshold float64            `yaml:"threshold"`
 }
 
-// metricOverrides allows per-metric customization.
+// metricOverrides is an entry of the block "metrics". ARS reads it but does not apply it,
+// see Warnings.
 type metricOverrides struct {
 	Enabled   *bool   `yaml:"enabled"`
 	Threshold float64 `yaml:"threshold"`
@@ -114,24 +115,39 @@ func (c *ProjectConfig) Validate() error {
 	return nil
 }
 
-// RenamedMetrics returns a message for each entry that names a metric by its old name. ARS
-// reads the block "metrics" but does not apply it, and "weights" is for categories, so such
-// an entry never changed a score. That is why it does not end the scan.
-func (c *ProjectConfig) RenamedMetrics() []string {
+// Warnings returns messages for the block "metrics" and for old names of metrics in
+// "scoring.weights". Neither ever changed a score, and that is why they do not end the scan.
+// The block gets one message for all its entries, which also says what has replaced a
+// renamed metric.
+func (c *ProjectConfig) Warnings() []string {
 	var messages []string
-	report := func(names iter.Seq[string], reason string) {
-		for _, name := range slices.Sorted(names) {
-			if renamed := scoring.RenamedMetric(name); renamed != "" {
-				messages = append(messages, fmt.Sprintf("%s. %s, so the entry has no effect under either name", renamed, reason))
-			}
+	if len(c.Metrics) > 0 {
+		message := `ARS does not apply the block "metrics", so its entries change nothing`
+		for _, renamed := range renamedMetrics(maps.Keys(c.Metrics)) {
+			message += ". " + renamed
 		}
+		messages = append(messages, message)
 	}
-	report(maps.Keys(c.Metrics), `ARS does not apply the block "metrics"`)
-	report(maps.Keys(c.Scoring.Weights), `"scoring.weights" takes only categories such as C3`)
+	for _, renamed := range renamedMetrics(maps.Keys(c.Scoring.Weights)) {
+		messages = append(messages, renamed+`. "scoring.weights" takes only categories such as C3, so the entry has no effect under either name`)
+	}
 	return messages
 }
 
-// ApplyToScoringConfig applies project config overrides to a ScoringConfig.
+// renamedMetrics says for each old name of a metric what has replaced it, sorted by name.
+func renamedMetrics(names iter.Seq[string]) []string {
+	var messages []string
+	for _, name := range slices.Sorted(names) {
+		if renamed := scoring.RenamedMetric(name); renamed != "" {
+			messages = append(messages, renamed)
+		}
+	}
+	return messages
+}
+
+// ApplyToScoringConfig applies the category weights of the project config to a
+// ScoringConfig. Nothing else in the project config changes a category score or the
+// composite score.
 func (c *ProjectConfig) ApplyToScoringConfig(sc *scoring.ScoringConfig) {
 	if c == nil || sc == nil {
 		return

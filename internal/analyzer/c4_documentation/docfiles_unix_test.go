@@ -33,3 +33,27 @@ func TestDocumentationFiles_Pipes(t *testing.T) {
 		t.Fatal("still waiting for a pipe after ten seconds")
 	}
 }
+
+// A pipe is passed over as an example file and as the folder itself.
+func TestCollectExampleContent_Pipes(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"example/b.go": "b"})
+	for _, name := range []string{"examples", filepath.Join("example", "a.go")} {
+		if err := syscall.Mkfifo(filepath.Join(dir, name), 0o644); err != nil {
+			t.Skipf("no named pipes here: %v", err)
+		}
+	}
+	read := make(chan string, 1)
+	go func() {
+		countSampledFiles(dir)
+		read <- collectExampleContent(dir)
+	}()
+	select {
+	case got := <-read:
+		if want := "=== b.go ===\nb\n\n"; got != want {
+			t.Errorf("examples = %q, want %q", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting for a pipe after ten seconds")
+	}
+}

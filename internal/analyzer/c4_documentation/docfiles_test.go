@@ -267,3 +267,88 @@ func TestCountSampledFiles_ReadmeInAnotherFormat(t *testing.T) {
 		t.Errorf("countSampledFiles = %d, want 1", got)
 	}
 }
+
+// The text of the examples in a normal project, byte for byte.
+func TestCollectExampleContent_NormalFolder(t *testing.T) {
+	for _, folder := range []string{"examples", "example"} {
+		t.Run(folder, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{
+				"README.md":              "```\nnot this one\n```\n",
+				folder + "/a.go":         "package a\n",
+				folder + "/b.PY":         "print(1)",
+				folder + "/c.txt":        "no code",
+				folder + "/d.ts":         "let d = 1\r\n",
+				folder + "/e.js":         "the fourth file",
+				folder + "/0/nested.go":  "package nested",
+				folder + "/0.go/file.go": "package file",
+			})
+			want := "=== a.go ===\npackage a\n\n\n=== b.PY ===\nprint(1)\n\n=== d.ts ===\nlet d = 1\r\n\n\n"
+			if got := collectExampleContent(dir); got != want {
+				t.Errorf("examples = %q, want %q", got, want)
+			}
+			if got := countSampledFiles(dir); got != maxSampledFiles {
+				t.Errorf("countSampledFiles = %d, want %d", got, maxSampledFiles)
+			}
+		})
+	}
+}
+
+func TestCollectExampleContent_Symlinks(t *testing.T) {
+	outside := t.TempDir()
+	writeFiles(t, outside, map[string]string{"a.go": "outside", "folder/a.go": "outside"})
+	relative := filepath.Join("..", filepath.Base(outside))
+
+	t.Run("files out of the root", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{"examples/x.go": "x", "examples/y.go": "y", "examples/z.go": "z"})
+		// By name they come first, and there are as many as ARS reads.
+		symlink(t, filepath.Join(outside, "a.go"), dir, filepath.Join("examples", "a.go"))
+		symlink(t, filepath.Join("..", relative, "a.go"), dir, filepath.Join("examples", "b.go"))
+		symlink(t, "nothing.go", dir, filepath.Join("examples", "c.go"))
+		want := "=== x.go ===\nx\n\n=== y.go ===\ny\n\n=== z.go ===\nz\n\n"
+		if got := collectExampleContent(dir); got != want {
+			t.Errorf("examples = %q, want %q", got, want)
+		}
+	})
+	t.Run("folder out of the root", func(t *testing.T) {
+		for _, target := range []string{filepath.Join(outside, "folder"), filepath.Join(relative, "folder")} {
+			dir := t.TempDir()
+			symlink(t, target, dir, "examples")
+			if got := collectExampleContent(dir); got != "" {
+				t.Errorf("read %q through examples -> %s", got, target)
+			}
+			if got := countSampledFiles(dir); got != 0 {
+				t.Errorf("counted %d files through examples -> %s", got, target)
+			}
+			writeFiles(t, dir, map[string]string{"example/b.go": "b"})
+			if got, want := collectExampleContent(dir), "=== b.go ===\nb\n\n"; got != want {
+				t.Errorf("examples = %q, want %q from the folder example", got, want)
+			}
+		}
+	})
+	t.Run("below the root", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{"demo/a.go": "a", "src/b.go": "b"})
+		symlink(t, "demo", dir, "examples")
+		symlink(t, filepath.Join("..", "src", "b.go"), dir, filepath.Join("demo", "b.go"))
+		want := "=== a.go ===\na\n\n=== b.go ===\nb\n\n"
+		if got := collectExampleContent(dir); got != want {
+			t.Errorf("examples = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestCollectExamplesFromDirectory_Size(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"examples/a.go": strings.Repeat("a", maxDocBytes) + "b",
+		"examples/b.go": "package b",
+	})
+	var examples strings.Builder
+	collectExamplesFromDirectory(dir, &examples)
+	want := "=== a.go ===\n" + strings.Repeat("a", maxDocBytes) + "\n\n=== b.go ===\npackage b\n\n"
+	if got := examples.String(); got != want {
+		t.Errorf("read %d bytes, want %d: the first %d of a.go, and b.go", len(got), len(want), maxDocBytes)
+	}
+}

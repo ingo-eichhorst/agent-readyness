@@ -611,24 +611,32 @@ func scanOutput(t *testing.T, dir string, flags ...string) (string, string) {
 	return stdout.String(), string(stderr)
 }
 
-// A config that names a metric by its old name gets a warning, and stdout stays valid JSON.
-func TestScan_RenamedMetricInProjectConfig(t *testing.T) {
+// The metrics block gets one warning on stderr, also for an entry with an old name. The
+// report stays the same, and with it every score.
+func TestScan_MetricsBlockHasNoEffect(t *testing.T) {
 	dir := makeMinimalGoProject(t)
-	const want = `Warning: project config: "circular_deps" is now "modules_in_cycles_pct"`
-	if _, stderr := scanOutput(t, dir, "--json"); strings.Contains(stderr, "Warning: project config") {
+	const warning = "Warning: project config: "
+	wantJSON, stderr := scanOutput(t, dir, "--json")
+	if strings.Contains(stderr, warning) {
 		t.Errorf("stderr has a warning without a config:\n%s", stderr)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".arsrc.yml"), []byte("metrics:\n  circular_deps: {enabled: false}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	stdout, stderr := scanOutput(t, dir, "--json")
-	if !strings.Contains(stderr, want) {
-		t.Errorf("stderr misses %q:\n%s", want, stderr)
-	}
-	if !json.Valid([]byte(stdout)) {
-		t.Errorf("stdout is not valid JSON:\n%s", stdout)
-	}
-	if stdout, _ := scanOutput(t, dir); !strings.Contains(stdout, want) {
-		t.Errorf("the terminal output misses %q:\n%s", want, stdout)
+	wantText, _ := scanOutput(t, dir)
+
+	for _, entry := range []string{
+		"complexity_avg: {enabled: false, threshold: 1}",
+		"circular_deps: {enabled: false}",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, ".arsrc.yml"), []byte("metrics:\n  "+entry+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for flag, want := range map[string]string{"--json": wantJSON, "--json=false": wantText} {
+			stdout, stderr := scanOutput(t, dir, flag)
+			if strings.Count(stderr, warning) != 1 || !strings.Contains(stderr, `does not apply the block "metrics"`) {
+				t.Errorf("%s, %s: want one warning on stderr, got:\n%s", entry, flag, stderr)
+			}
+			if stdout != want {
+				t.Errorf("%s, %s: stdout = %s\nwant the same as without the block: %s", entry, flag, stdout, want)
+			}
+		}
 	}
 }

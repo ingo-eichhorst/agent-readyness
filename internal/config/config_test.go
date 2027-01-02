@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -232,12 +233,24 @@ func TestLoadProjectConfig_PrintableErrors(t *testing.T) {
 }
 
 // The entries below never had an effect, so the file still loads. But nobody should go on
-// believing that circular_deps is a metric.
-func TestProjectConfig_RenamedMetrics(t *testing.T) {
+// believing that they have one, or that circular_deps is a metric.
+func TestProjectConfig_Warnings(t *testing.T) {
+	const (
+		noEffect = `ARS does not apply the block "metrics", so its entries change nothing`
+		renamed  = `"circular_deps" is now "modules_in_cycles_pct", the share of modules in cycles in percent and no longer a count`
+		weights  = renamed + `. "scoring.weights" takes only categories such as C3, so the entry has no effect under either name`
+	)
 	for content, want := range map[string][]string{
-		"metrics:\n  circular_deps: {enabled: false}\n  dead_exports: {enabled: false}\n": {`ARS does not apply the block "metrics", so the entry has no effect under either name`},
-		"scoring:\n  weights: {circular_deps: 0.5, C3: 0.3}\n":                            {`"scoring.weights" takes only categories such as C3, so the entry has no effect under either name`},
-		"metrics:\n  modules_in_cycles_pct: {enabled: true}\n":                            nil,
+		"version: 1\n":       nil,
+		"metrics:\n":         nil,
+		"metrics: {}\n":      nil,
+		"metrics: {x: }\n":   {noEffect},
+		"metrics: {x: {}}\n": {noEffect},
+		"metrics:\n  complexity_avg: {threshold: 5}\n  modules_in_cycles_pct: {enabled: true}\n": {noEffect},
+		"metrics:\n  circular_deps: {enabled: false}\n  dead_exports: {enabled: false}\n":        {noEffect + ". " + renamed},
+		"scoring:\n  weights: {C3: 0.3}\n":                                                       nil,
+		"scoring:\n  weights: {circular_deps: 0.5, C3: 0.3}\n":                                   {weights},
+		"metrics: {circular_deps: }\nscoring: {weights: {circular_deps: 0.5}}\n":                 {noEffect + ". " + renamed, weights},
 	} {
 		file := filepath.Join(t.TempDir(), ".arsrc.yml")
 		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
@@ -247,14 +260,8 @@ func TestProjectConfig_RenamedMetrics(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadProjectConfig: %v", err)
 		}
-		got := cfg.RenamedMetrics()
-		if len(got) != len(want) {
-			t.Fatalf("%q: messages = %q, want %q", content, got, want)
-		}
-		for i := range want {
-			if !strings.Contains(got[i], `"circular_deps" is now "modules_in_cycles_pct"`) || !strings.Contains(got[i], want[i]) {
-				t.Errorf("%q: message = %q, want the new name and %q", content, got[i], want[i])
-			}
+		if got := cfg.Warnings(); !slices.Equal(got, want) {
+			t.Errorf("%q: warnings = %q, want %q", content, got, want)
 		}
 	}
 }

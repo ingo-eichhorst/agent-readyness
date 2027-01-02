@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +48,7 @@ type C5Analyzer struct {
 	now           func() time.Time // wall clock, replaced in tests
 	referenceDate time.Time        // stands in for today's date when set
 	logTimeout    time.Duration    // limit for reading the history, replaced in tests
-	headTimeout   time.Duration    // limit for reading the date of HEAD, replaced in tests
+	headTimeout   time.Duration    // limit for finding the commit to count from, mostly HEAD, replaced in tests
 }
 
 // NewC5Analyzer creates a C5Analyzer. No dependencies needed -- git-based analysis.
@@ -121,7 +122,8 @@ type commitInfo struct {
 }
 
 // addFile adds a file of the commit. All metrics read Files, so a lock file counts in none.
-// The commit itself stays: staleness and the time windows go by the date of HEAD.
+// The commit itself stays in the list. Staleness and the time windows do not count from a
+// commit with nothing but lock files (see findReference).
 func (c *commitInfo) addFile(file fileChange) {
 	if isLockFile(file.Path) {
 		c.hasLockFile = true
@@ -146,33 +148,6 @@ type fileChange struct {
 	Binary  bool // git counts no lines
 }
 
-// headCommitTime returns the timestamp of the HEAD commit in rootDir.
-// Falls back to today if git log fails (e.g., empty repo) or needs longer than
-// limit. The second value is the warning about that, empty if all went well.
-func headCommitTime(rootDir string, today time.Time, limit time.Duration) (time.Time, string) {
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "log", "-1", "--format=%at")
-	cmd.Dir = rootDir
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err == nil {
-		var ts int64
-		if ts, err = strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); err == nil {
-			return time.Unix(ts, 0), ""
-		}
-	}
-
-	cause := fmt.Sprintf("could not be read (%v)", withStderr(err, stderr.String()))
-	if ctx.Err() != nil {
-		cause = fmt.Sprintf("was not read within %g seconds", limit.Seconds())
-	}
-	return today, fmt.Sprintf("the date of the last commit %s. Today's date was used, so a repository "+
-		"without commits in the last %d months gets no C5 score instead of a lower one. %s",
-		cause, defaultAnalysisMonths, scoreCanDiffer)
-}
-
 // runGitLog executes git log and parses the output into commit structs.
 //
 // Git output format:
@@ -184,10 +159,11 @@ func headCommitTime(rootDir string, today time.Time, limit time.Duration) (time.
 // Incomplete history: if git log needs longer than limit, or fails after some commits, the
 // commits read until then are returned with a warning. The warning is empty otherwise.
 // Binary files and lock files: Skipped (see commitInfo.addFile).
-// Time reference: uses the HEAD commit date rather than wall-clock time so that analysis of
-// pinned/historical commits is stable regardless of when the benchmark runs.
-func runGitLog(rootDir string, months int, ref time.Time, limit time.Duration) ([]commitInfo, string, error) {
-	sinceTime := ref.AddDate(0, -months, 0)
+// Time reference: goes back from the reference commit rather than from today so that analysis of
+// pinned/historical commits is stable regardless of when the benchmark runs. Later commits change
+// only lock files. They are not read, because years of them could use up the limit.
+func runGitLog(rootDir string, months int, ref *reference, limit time.Duration) ([]commitInfo, string, error) {
+	sinceTime := ref.date.AddDate(0, -months, 0)
 	since := fmt.Sprintf("--since=%d", sinceTime.Unix())
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
@@ -197,6 +173,8 @@ func runGitLog(rootDir string, months int, ref time.Time, limit time.Duration) (
 		"--numstat",
 		since,
 		"--no-merges",
+		ref.revision,
+		"--", // so that a file with the name HEAD is no problem
 	)
 	cmd.Dir = rootDir
 
@@ -218,6 +196,22 @@ func runGitLog(rootDir string, months int, ref time.Time, limit time.Duration) (
 // commits read until then, without the last one if that may be incomplete.
 // stop ends the command early.
 func readCommits(cmd *exec.Cmd, stop context.CancelFunc) ([]commitInfo, error) {
+	var commits []commitInfo
+	var lastIsOpen bool
+	err := readGit(cmd, stop, func(output io.Reader) error {
+		scanner := bufio.NewScanner(output)
+		commits, lastIsOpen = parseGitLogOutput(scanner)
+		return scanner.Err()
+	})
+	if err != nil && lastIsOpen {
+		commits = commits[:len(commits)-1]
+	}
+	return commits, err
+}
+
+// readGit runs the git command and lets read take its output. The error is the one of read,
+// or else the one of git with the reason. stop ends the command early.
+func readGit(cmd *exec.Cmd, stop context.CancelFunc, read func(output io.Reader) error) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	// A process that git started can hold the pipes open after git is gone: a fetch in
@@ -226,15 +220,13 @@ func readCommits(cmd *exec.Cmd, stop context.CancelFunc) ([]commitInfo, error) {
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return err
 	}
 
-	scanner := bufio.NewScanner(stdout)
-	commits, lastIsOpen := parseGitLogOutput(scanner)
-	err = scanner.Err()
+	err = read(stdout)
 	if err != nil {
 		stop() // nobody reads on, so git would block until the limit
 	}
@@ -243,10 +235,7 @@ func readCommits(cmd *exec.Cmd, stop context.CancelFunc) ([]commitInfo, error) {
 	if err == nil && waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay) {
 		err = withStderr(waitErr, stderr.String())
 	}
-	if err != nil && lastIsOpen {
-		commits = commits[:len(commits)-1]
-	}
-	return commits, err
+	return err
 }
 
 // scoreCanDiffer ends the warnings about a limit: a busy machine reads less.
@@ -373,18 +362,22 @@ func resolveRenamePath(path string) string {
 }
 
 // analyzeGitHistory parses git log and computes all C5 metrics.
-// today only affects staleness; every other metric is relative to the HEAD commit.
+// today only affects staleness; every other metric is relative to the reference commit,
+// which is HEAD unless that changes only lock files.
 // The warnings say what could not be read, if the metrics rest on incomplete data.
 func (a *C5Analyzer) analyzeGitHistory(rootDir string, months int) (*types.C5Metrics, []string, error) {
 	today := a.today()
-	ref, headWarning := headCommitTime(rootDir, today, a.headTimeout)
+	ref, refWarning := findReference(rootDir, today, a.headTimeout)
+	if ref == nil {
+		return &types.C5Metrics{Available: false}, []string{refWarning}, nil
+	}
 	commits, logWarning, err := runGitLog(rootDir, months, ref, a.logTimeout)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	var warnings []string
-	for _, warning := range []string{headWarning, logWarning} {
+	for _, warning := range []string{refWarning, logWarning} {
 		if warning != "" {
 			warnings = append(warnings, warning)
 		}
@@ -394,20 +387,20 @@ func (a *C5Analyzer) analyzeGitHistory(rootDir string, months int) (*types.C5Met
 		return &types.C5Metrics{Available: false}, warnings, nil
 	}
 
-	churnRate := calcChurnRate(commits, defaultChurnWindowDays, ref)
+	churnRate := calcChurnRate(commits, defaultChurnWindowDays, ref.date)
 	couplingPct, coupledPairs := calcTemporalCoupling(commits, minCommitsForCoupling, maxFilesPerCommitCoupling)
-	authorFrag := calcAuthorFragmentation(commits, defaultChurnWindowDays, ref)
+	authorFrag := calcAuthorFragmentation(commits, defaultChurnWindowDays, ref.date)
 	stability := calcCommitStability(commits)
 	hotspotPct, _ := calcHotspotConcentration(commits)
 
 	// Build TopHotspots (up to 10) with full detail
 	topHotspots := buildTopHotspots(commits, topHotspotsLimit)
 
-	// Compute staleness from today's date vs HEAD commit time.
-	// This detects abandoned repos whose HEAD-relative window looks active.
+	// Compute staleness from today's date vs the date of the reference commit.
+	// This detects abandoned repos whose window before that commit looks active.
 	// Today starts at midnight UTC: with the time of day in it, the C5 score of a
 	// stale repo would differ between two scans on the same day.
-	stalenessMonths := today.UTC().Truncate(24*time.Hour).Sub(ref).Hours() / (24 * float64(approxDaysPerMonth))
+	stalenessMonths := today.UTC().Truncate(24*time.Hour).Sub(ref.date).Hours() / (24 * float64(approxDaysPerMonth))
 	if stalenessMonths < 0 {
 		stalenessMonths = 0
 	}

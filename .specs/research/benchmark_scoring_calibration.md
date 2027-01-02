@@ -397,7 +397,7 @@ It corrects both errors of the count: one huge tangle no longer looks harmless, 
 - Eight of the 13 repos with cycles score 1.0, so the metric no longer tells them apart.
 - Small projects are hit hard: in a project with eight files, two that import each other are 25% and score 1.0.
 - Example files dilute the share. In typer 8 of 350 modules are in the cycle, but only 15 of the 350 belong to the package itself.
-- Decision 5 in GH#94 (may ARS use the table?) is still open. If the answer is no, ARS needs its own limits.
+- Decision 5 in GH#94 (may ARS use the table?) was open when this was written. It has been settled since 2027-01-01: ARS uses the table, so it needs no limits of its own.
 
 #### Both together
 

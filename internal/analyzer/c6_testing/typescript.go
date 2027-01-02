@@ -231,14 +231,12 @@ var tsExternalDepModules = map[string]bool{
 }
 
 // tsAnalyzeIsolation checks test file imports for external/impure dependencies.
-// Returns isolation score (0-100, where 100 = fully isolated).
-func tsAnalyzeIsolation(files []*parser.ParsedTreeSitterFile, testFuncs []types.TestFunctionMetric) float64 {
+// Returns how many of the test functions are isolated.
+func tsAnalyzeIsolation(files []*parser.ParsedTreeSitterFile, testFuncs []types.TestFunctionMetric) shared.Average {
 	if len(testFuncs) == 0 {
-		return 0 // No tests = isolation is unmeasurable, not 100%
+		return shared.Average{}
 	}
-
-	testFileHasExtDep := tsCheckTestFilesForExternalDeps(files)
-	return tsCalculateIsolationScore(testFuncs, testFileHasExtDep)
+	return countIsolated(testFuncs, tsCheckTestFilesForExternalDeps(files))
 }
 
 // tsCheckTestFilesForExternalDeps checks each test file for external dependencies.
@@ -308,20 +306,6 @@ func tsExtractTopLevelModule(modPath string) string {
 	}
 
 	return modPath[:idx]
-}
-
-// tsCalculateIsolationScore counts isolated vs total test functions.
-func tsCalculateIsolationScore(testFuncs []types.TestFunctionMetric, testFileHasExtDep map[string]bool) float64 {
-	totalTests := len(testFuncs)
-	isolatedTests := 0
-
-	for _, tf := range testFuncs {
-		if !testFileHasExtDep[tf.File] {
-			isolatedTests++
-		}
-	}
-
-	return float64(isolatedTests) / float64(totalTests) * toPercentC6
 }
 
 // tsCountLOC counts test LOC and source LOC for TypeScript files.

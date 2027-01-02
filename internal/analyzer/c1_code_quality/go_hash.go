@@ -1,17 +1,9 @@
 package c1
 
 import (
-	"encoding/binary"
 	"go/ast"
-	"hash/fnv"
 	"reflect"
 )
-
-// openNode is a node whose children are still being visited.
-type openNode struct {
-	node  ast.Node
-	start int // where the bytes of the node begin in the buffer
-}
 
 // hashFileStatements returns a hash for every statement of a file. Two statements have
 // the same hash if their syntax trees are equal all the way down, with everything that is
@@ -21,34 +13,27 @@ type openNode struct {
 // still a copy. That includes names of functions and types, true, false and nil. Names
 // after a dot, operators and literals do count.
 //
-// The bytes of a node are its type, its own properties and the hashes of its children,
-// which all have the same length. So each node is hashed once, however deep it is nested,
-// and two different trees never write the same bytes, short of a collision of the 64-bit
-// hash.
+// hashTree applies the same rule to Python and TypeScript.
 func hashFileStatements(file *ast.File) map[ast.Stmt]uint64 {
 	hashes := make(map[ast.Stmt]uint64)
-	digest := fnv.New64a()
-	var buf []byte
-	var open []openNode
+	hasher := newNodeHasher()
+	var open []ast.Node
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n.(type) {
 		case *ast.CommentGroup:
 			return false
 		case nil: // all children of the last open node are done
-			last := open[len(open)-1]
-			open = open[:len(open)-1]
-			digest.Reset()
-			digest.Write(buf[last.start:])
-			sum := digest.Sum64()
-			if stmt, ok := last.node.(ast.Stmt); ok {
+			sum := hasher.close()
+			if stmt, ok := open[len(open)-1].(ast.Stmt); ok {
 				hashes[stmt] = sum
 			}
-			buf = binary.BigEndian.AppendUint64(buf[:last.start], sum)
+			open = open[:len(open)-1]
 			return true
 		}
-		open = append(open, openNode{n, len(buf)})
-		buf = appendNodeProperties(buf, n)
+		open = append(open, n)
+		hasher.open()
+		hasher.buf = appendNodeProperties(hasher.buf, n)
 		return true
 	})
 	return hashes
@@ -114,26 +99,6 @@ func appendNodeProperties(buf []byte, node ast.Node) []byte {
 		return appendFlags(buf, n.Init != nil)
 	case *ast.CommClause:
 		return appendFlags(buf, n.Comm != nil)
-	}
-	return buf
-}
-
-func appendCount(buf []byte, count int) []byte {
-	return binary.AppendUvarint(buf, uint64(count))
-}
-
-// appendString puts the length first, so that the end of the string is clear.
-func appendString(buf []byte, s string) []byte {
-	return append(appendCount(buf, len(s)), s...)
-}
-
-func appendFlags(buf []byte, flags ...bool) []byte {
-	for _, flag := range flags {
-		if flag {
-			buf = append(buf, 1)
-		} else {
-			buf = append(buf, 0)
-		}
 	}
 	return buf
 }

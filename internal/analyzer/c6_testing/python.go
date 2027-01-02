@@ -112,23 +112,23 @@ func pyCountAssertions(funcNode *tree_sitter.Node, content []byte) int {
 var pyExternalDepModules = map[string]bool{
 	"requests":   true,
 	"urllib":     true,
-	"httpx":     true,
-	"aiohttp":   true,
+	"httpx":      true,
+	"aiohttp":    true,
 	"sqlalchemy": true,
-	"psycopg2":  true,
-	"pymongo":   true,
-	"redis":     true,
-	"boto3":     true,
-	"socket":    true,
-	"http":      true,
+	"psycopg2":   true,
+	"pymongo":    true,
+	"redis":      true,
+	"boto3":      true,
+	"socket":     true,
+	"http":       true,
 	"subprocess": true,
 }
 
 // pyAnalyzeIsolation checks test file imports for external/impure dependencies.
-// Returns isolation score (0-100, where 100 = fully isolated).
-func pyAnalyzeIsolation(files []*parser.ParsedTreeSitterFile, testFuncs []types.TestFunctionMetric) float64 {
+// Returns how many of the test functions are isolated.
+func pyAnalyzeIsolation(files []*parser.ParsedTreeSitterFile, testFuncs []types.TestFunctionMetric) shared.Average {
 	if len(testFuncs) == 0 {
-		return 0 // No tests = isolation is unmeasurable, not 100%
+		return shared.Average{}
 	}
 
 	// Check each test file for external imports
@@ -188,16 +188,7 @@ func pyAnalyzeIsolation(files []*parser.ParsedTreeSitterFile, testFuncs []types.
 		testFileHasExtDep[f.RelPath] = hasExtDep
 	}
 
-	// Count isolated vs total test functions
-	totalTests := len(testFuncs)
-	isolatedTests := 0
-	for _, tf := range testFuncs {
-		if !testFileHasExtDep[tf.File] {
-			isolatedTests++
-		}
-	}
-
-	return float64(isolatedTests) / float64(totalTests) * toPercentC6
+	return countIsolated(testFuncs, testFileHasExtDep)
 }
 
 // pyCountLOC counts test LOC and source LOC for Python files.

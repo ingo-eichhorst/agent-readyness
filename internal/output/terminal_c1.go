@@ -82,8 +82,12 @@ func renderC1FuncLength(w io.Writer, m *types.C1Metrics) {
 
 // renderC1FileSize renders file size avg/max.
 func renderC1FileSize(w io.Writer, m *types.C1Metrics) {
-	fs := colorForFloat(m.FileSize.Avg, c1FileSizeAvgGreen, c1FileSizeAvgYellow)
-	fs.Fprintf(w, "  File size avg:       %.0f lines\n", m.FileSize.Avg)
+	if m.Unavailable["file_size_avg"] {
+		fmt.Fprintln(w, "  File size avg:       n/a (no source files)")
+	} else {
+		fs := colorForFloat(m.FileSize.Avg, c1FileSizeAvgGreen, c1FileSizeAvgYellow)
+		fs.Fprintf(w, "  File size avg:       %.0f lines\n", m.FileSize.Avg)
+	}
 	fsm := colorForInt(m.FileSize.Max, c1FileSizeMaxGreen, c1FileSizeMaxYellow)
 	fsm.Fprintf(w, "  File size max:       %d lines", m.FileSize.Max)
 	if m.FileSize.MaxEntity != "" {
@@ -94,6 +98,10 @@ func renderC1FileSize(w io.Writer, m *types.C1Metrics) {
 
 // renderC1Duplication renders duplication rate.
 func renderC1Duplication(w io.Writer, m *types.C1Metrics) {
+	if m.Unavailable["duplication_rate"] {
+		fmt.Fprintln(w, "  Duplication rate:    n/a (no source files)")
+		return
+	}
 	dc := colorForFloat(m.DuplicationRate, c1DuplicationGreen, c1DuplicationYellow)
 	dc.Fprintf(w, "  Duplication rate:    %.1f%%\n", m.DuplicationRate)
 }

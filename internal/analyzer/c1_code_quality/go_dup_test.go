@@ -37,9 +37,9 @@ func TestAnalyzeDuplication_NestedStatements(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			pkg := parseGoSource(t, "package p\n\nfunc a() {"+original+"}\n\nfunc b() {"+tt.other+"}\n")
-			blocks, rate := analyzeDuplication([]*parser.ParsedPackage{pkg})
-			if got := len(blocks) == 1 && rate > 0; got != tt.want {
-				t.Errorf("found = %v, want %v: %v, rate %v", got, tt.want, blocks, rate)
+			blocks, duplicated := analyzeDuplication([]*parser.ParsedPackage{pkg})
+			if got := len(blocks) == 1 && duplicated.Sum > 0; got != tt.want {
+				t.Errorf("found = %v, want %v: %v, %d lines", got, tt.want, blocks, duplicated.Sum)
 			}
 		})
 	}

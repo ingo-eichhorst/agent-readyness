@@ -90,9 +90,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A category with only perfect metrics scores 10, not 10.000000000000002
 - Names from the scanned repository can no longer clear the screen, move the cursor or start a line of their own. In the terminal output, and in warnings and errors, each character of a name or a quoted text that is not visible is shown as `�`: control characters, line breaks, direction marks, and spaces other than the normal one. Paths are not cut, and the JSON output still has the real names
   - A warning that quotes git or the go command is one line, with a space for each line break in the message
-- `duplication_rate` compares what is inside of Go statements. Scores of Go projects rise, in the benchmark by up to 0.7 points in C1 and 0.2 in the composite score. Python and TypeScript do not change (#77)
-  - Before, three `if` statements in a row counted as a copy of any other three, whatever they did. The same held for `for`, `range`, `switch` and any mix of them in the same order. Now bodies, `else` branches, cases, init statements and function literals have to be the same too
-  - As before, names of variables, functions and types do not matter, while names after a dot, operators and literals do
+- `duplication_rate` compares what is inside of statements, in all three languages by the same rule. Before, code counted as a copy if it only had the same shape. Scores rise, in the benchmark by up to 0.9 points in C1 and 0.23 in the composite score (#77)
+  - Go: three `if` statements in a row counted as a copy of any other three, whatever they did. The same held for `for`, `range`, `switch` and any mix of them in the same order. Now bodies, `else` branches, cases, init statements and function literals have to be the same too
+  - Python and TypeScript: only the kinds of the syntax were compared, five levels deep and ten elements wide. So any six imports were a copy of any other six, and two thirds of date-fns counted as duplicated. Now everything in a statement has to be the same
+  - Names of variables, functions and types do not matter, and neither do those of keyword arguments, attributes in JSX and keys without quotes. Names after a dot, operators and literals do, and so do the paths of imported modules
+  - Python and TypeScript: a comment inside of a statement no longer makes a difference
+  - The search in Python and TypeScript is faster. A whole scan of zod needs 1.6 seconds of CPU time instead of 5.3, one of Effect 28 instead of 69. The peak memory stays about the same
+- Go source files no longer count as tests. Go loads the source files of a package a second time for the tests in the same package, and `test_to_code_ratio` and `test_file_ratio` (C6) counted them on both sides: one file of 7 lines with one test file of 7 lines had a ratio of 2.0 and now has 1.0. C6 drops for most Go projects, in the benchmark by up to 2.4 points, and the composite score by up to 0.37 (#77)
+  - Only files that end in `_test.go` are tests, each once. So `test_isolation` and `assertion_density_avg` no longer count a helper such as `func TestAll(t *testing.T)` in a source file
+- In a project with several languages, five averages are the value over all its code together. Scores can move in both directions, and projects with one language keep theirs (#77)
+  - `file_size_avg` (C1) stood only for the first language. If that was Go with nothing but tests, it was 0, which is the best value
+  - `duplication_rate` (C1) left out a language without duplicates and did not weigh the others. It is all duplicated lines divided by all lines
+  - `module_fanout_avg` (C3) stood only for the language with the highest single value. The evidence still names that module
+  - `test_to_code_ratio` and `test_isolation` (C6) did not weigh the languages, and left out an isolation of 0% in the first one. The ratio is all lines of tests divided by all lines of code
+  - A language with nothing to measure does not count. If that holds for all of them, the metric is not available
 
 ## [0.0.8] - 2026-03-12
 

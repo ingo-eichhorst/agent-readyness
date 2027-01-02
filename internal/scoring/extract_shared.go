@@ -2,6 +2,7 @@ package scoring
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
@@ -77,6 +78,11 @@ func extractMetrics[M any, P categoryMetricsPtr[M]](
 	scores, evidence, keys := build(m)
 	ensureEvidenceKeys(evidence, keys...)
 	return scores, missingKeys(scores, keys), evidence
+}
+
+// dropUnavailable removes the values of metrics that the analyzer could not measure.
+func dropUnavailable(values map[string]float64, unavailable map[string]bool) {
+	maps.DeleteFunc(values, func(name string, _ float64) bool { return unavailable[name] })
 }
 
 // missingKeys returns the keys without a value as a set, or nil if every key has one.

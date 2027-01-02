@@ -27,7 +27,7 @@ type ParsedPackage struct {
 	Types           *types.Package               // Type-checked package
 	TypesInfo       *types.Info                  // Detailed type info (uses, defs, etc.)
 	Imports         map[string]*packages.Package // Direct imports (path -> package)
-	ForTest         string                       // Non-empty if this is a test package
+	ForTest         string                       // Path of the package whose test this was loaded for, or empty. May hold source files too
 	UsedByGenerated map[types.Object]bool        // Objects used by packages with only generated files
 }
 
@@ -35,7 +35,8 @@ type ParsedPackage struct {
 type GoPackagesParser struct{}
 
 // Parse loads all packages in the given root directory using go/packages.Load.
-// It returns source packages and test packages separately identified via ForTest.
+// It returns source packages and, identified via ForTest, packages loaded for a test. The
+// source files of a package come a second time in the one for its tests.
 // Files written by a program are left out: the main packages that "go test" builds,
 // and every file with the standard header (see gosource.IsGenerated). A package
 // with only generated files is not returned.

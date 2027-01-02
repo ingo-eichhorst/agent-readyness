@@ -12,10 +12,7 @@ import (
 var tsDupConfig = langDupConfig{
 	blockKinds: []string{"statement_block", "program"},
 	skipKinds:  []string{"comment", "", "{", "}"},
-	callKind:   "call_expression",
-	assignKind: "assignment_expression",
 }
-
 
 // tsAnalyzeFunctions extracts per-function complexity and line count from TypeScript files.
 //

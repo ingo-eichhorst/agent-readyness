@@ -154,7 +154,7 @@ func TestTsAnalyzeIsolation(t *testing.T) {
 	defer parser.CloseAll(parsed)
 
 	testFuncs, _, _ := tsDetectTests(parsed)
-	isolation := tsAnalyzeIsolation(parsed, testFuncs)
+	isolation := tsAnalyzeIsolation(parsed, testFuncs).Percent()
 
 	// app.test.ts only imports from ./utils (local), no external deps
 	if isolation != 100 {

@@ -183,7 +183,7 @@ func TestBenchmarkReposReferenceDate(t *testing.T) {
 
 // A Go repo without a go.mod loads from any folder, with the same scores.
 func TestBenchmarkReposWithoutGoMod(t *testing.T) {
-	repo := BenchmarkRepo{Name: "some-repo", Language: "go"}
+	repo := BenchmarkRepo{Name: "some-repo", Language: "go", ReferenceDate: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
 	var scores []*GoldenFile
 	for _, folder := range []string{".", filepath.Join("a", "b", "c")} {
 		reposDir := filepath.Join(t.TempDir(), folder)
@@ -199,7 +199,7 @@ func TestBenchmarkReposWithoutGoMod(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		scored, err := scanCheckout(repo, reposDir, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+		scored, err := scanCheckout(repo, reposDir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -207,5 +207,32 @@ func TestBenchmarkReposWithoutGoMod(t *testing.T) {
 	}
 	if !reflect.DeepEqual(scores[0], scores[1]) {
 		t.Errorf("scores differ by folder: %+v and %+v", scores[0], scores[1])
+	}
+}
+
+// A repo without its own date gets the one for all.
+func TestBenchmarkReposDatePerRepo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "benchmark.yaml")
+	config := "reference_date: 2027-01-01\nrepos:\n  - name: own\n    commit: v1\n    reference_date: 2025-02-16\n  - name: shared\n    commit: v1\n"
+	if err := os.WriteFile(path, []byte(config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"2025-02-16", "2027-01-01"} {
+		if got := cfg.Repos[i].ReferenceDate.Format(time.DateOnly); got != want {
+			t.Errorf("%s: reference date %s, want %s", cfg.Repos[i].Name, got, want)
+		}
+	}
+}
+
+func TestBenchmarkReposRange(t *testing.T) {
+	repo := BenchmarkRepo{Name: "a", ExpectedScoreRange: [2]float64{8.5, 10}}
+	for score, ok := range map[float64]bool{8.49: false, 8.5: true, 10: true, 10.01: false} {
+		if err := checkRange(repo, score); (err == nil) != ok {
+			t.Errorf("checkRange(%g) = %v, want ok %t", score, err, ok)
+		}
 	}
 }

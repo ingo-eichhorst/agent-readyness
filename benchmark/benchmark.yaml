@@ -1,15 +1,27 @@
-# Today's date for the benchmark. C5 measures how stale a repo is up to this day,
-# so the scores do not sink from one day to the next. After a change, regenerate
-# the golden files.
+# C5 measures how stale a repo is up to a day, here called reference_date. It is fixed, so
+# that the scores do not sink from one day to the next. After a change, regenerate the
+# golden files.
+#
+# This day is for projects without a push on GitHub in the two years before it. Every other
+# project goes on, and only its pin is old. So its reference_date is the day of the pinned
+# commit.
 reference_date: 2027-01-01
+
+# expected_quality was set by hand and follows how popular a project is, not how well agents
+# work in it. No test compares it with the score. See v4 in
+# .specs/research/benchmark_scoring_calibration.md.
+#
+# expected_score_range is checked. Most ranges only show that a score moved a lot. Two are
+# guards for the ends of the scale: uuid stays at 8.5 or above, pdfminer at 5 or below.
 
 # Every commit is a tag or a full SHA, never a branch. The run fails if a ref does not exist.
 repos:
-  # Go repos: tiny → large, high → low quality
+  # Go repos
   - name: cobra
     language: go
     url: https://github.com/spf13/cobra
     commit: "v1.9.1"
+    reference_date: 2025-02-16
     size: medium
     expected_quality: high
     expected_score_range: [7, 9]
@@ -18,6 +30,7 @@ repos:
     language: go
     url: https://github.com/gin-gonic/gin
     commit: "v1.10.0"
+    reference_date: 2024-05-07
     size: large
     expected_quality: high
     expected_score_range: [7, 9]
@@ -26,6 +39,7 @@ repos:
     language: go
     url: https://github.com/samber/lo
     commit: "v1.49.1"
+    reference_date: 2025-01-28
     size: small
     expected_quality: high
     expected_score_range: [6, 8]
@@ -34,6 +48,7 @@ repos:
     language: go
     url: https://github.com/spf13/viper
     commit: "v1.20.1"
+    reference_date: 2025-03-26
     size: medium
     expected_quality: medium
     expected_score_range: [7, 8]
@@ -42,6 +57,7 @@ repos:
     language: go
     url: https://github.com/gocolly/colly
     commit: "v2.1.0"
+    reference_date: 2020-06-08
     size: medium
     expected_quality: medium
     expected_score_range: [7, 8]
@@ -50,6 +66,7 @@ repos:
     language: go
     url: https://github.com/dgraph-io/badger
     commit: "v4.7.0"
+    reference_date: 2025-04-07
     size: large
     expected_quality: medium
     expected_score_range: [7, 9]
@@ -58,6 +75,7 @@ repos:
     language: go
     url: https://github.com/go-resty/resty
     commit: "v2.16.5"
+    reference_date: 2025-01-23
     size: medium
     expected_quality: medium
     expected_score_range: [7, 8]
@@ -68,12 +86,13 @@ repos:
     commit: "v1.6.0"
     size: tiny
     expected_quality: medium
-    expected_score_range: [8, 10]
+    expected_score_range: [8.5, 10]
 
   - name: go-humanize
     language: go
     url: https://github.com/dustin/go-humanize
     commit: "v1.0.1"
+    reference_date: 2023-01-10
     size: tiny
     expected_quality: low
     expected_score_range: [7, 9]
@@ -82,6 +101,7 @@ repos:
     language: go
     url: https://github.com/fatih/color
     commit: "v1.18.0"
+    reference_date: 2024-10-03
     size: tiny
     expected_quality: low
     expected_score_range: [8, 9]
@@ -91,11 +111,12 @@ repos:
     language: go
     url: https://github.com/grpc/grpc-go
     commit: "v1.63.0"
+    reference_date: 2024-04-03
     size: large
     expected_quality: very_high
     expected_score_range: [6, 8]
 
-  # Go lower boundary: stagnant since 2021, no tests, sparse docs
+  # Stagnant since 2021, few tests, sparse docs
   - name: gg
     language: go
     url: https://github.com/fogleman/gg
@@ -104,11 +125,12 @@ repos:
     expected_quality: very_low
     expected_score_range: [6, 8]
 
-  # Python repos: tiny → large, high → low quality
+  # Python repos
   - name: pydantic
     language: python
     url: https://github.com/pydantic/pydantic
     commit: "v2.10.6"
+    reference_date: 2025-01-24
     size: large
     expected_quality: high
     expected_score_range: [6, 7]
@@ -117,6 +139,7 @@ repos:
     language: python
     url: https://github.com/encode/httpx
     commit: "0.28.1"
+    reference_date: 2024-12-06
     size: medium
     expected_quality: high
     expected_score_range: [6, 8]
@@ -125,6 +148,7 @@ repos:
     language: python
     url: https://github.com/Textualize/rich
     commit: "v13.9.4"
+    reference_date: 2024-11-01
     size: large
     expected_quality: high
     expected_score_range: [6, 8]
@@ -133,6 +157,7 @@ repos:
     language: python
     url: https://github.com/pallets/click
     commit: "8.1.8"
+    reference_date: 2024-12-19
     size: medium
     expected_quality: high
     expected_score_range: [6, 8]
@@ -141,6 +166,7 @@ repos:
     language: python
     url: https://github.com/fastapi/typer
     commit: "0.15.2"
+    reference_date: 2025-02-27
     size: small
     expected_quality: medium
     expected_score_range: [6, 8]
@@ -149,6 +175,7 @@ repos:
     language: python
     url: https://github.com/more-itertools/more-itertools
     commit: "v10.6.0"
+    reference_date: 2025-01-14
     size: small
     expected_quality: medium
     expected_score_range: [5, 7]
@@ -157,6 +184,7 @@ repos:
     language: python
     url: https://github.com/tqdm/tqdm
     commit: "v4.67.1"
+    reference_date: 2024-11-12
     size: medium
     expected_quality: medium
     expected_score_range: [6, 8]
@@ -165,6 +193,7 @@ repos:
     language: python
     url: https://github.com/dateutil/dateutil
     commit: "2.9.0.post0"
+    reference_date: 2024-03-01
     size: small
     expected_quality: low
     expected_score_range: [5, 7]
@@ -173,6 +202,7 @@ repos:
     language: python
     url: https://github.com/un33k/python-slugify
     commit: "v8.0.4"
+    reference_date: 2024-02-08
     size: tiny
     expected_quality: low
     expected_score_range: [7, 9]
@@ -181,6 +211,7 @@ repos:
     language: python
     url: https://github.com/rustedpy/result
     commit: "v0.17.0"
+    reference_date: 2024-06-02
     size: tiny
     expected_quality: low
     expected_score_range: [8, 9]
@@ -190,24 +221,36 @@ repos:
     language: python
     url: https://github.com/psf/requests
     commit: "v2.32.3"
+    reference_date: 2024-05-29
     size: medium
     expected_quality: very_high
     expected_score_range: [6, 8]
 
-  # Python lower boundary: legacy character detection port, no type hints, complex logic
+  # Character detection with very large files and complex logic; has type hints
   - name: chardet
     language: python
     url: https://github.com/chardet/chardet
     commit: "5.2.0"
+    reference_date: 2026-02-22
     size: small
     expected_quality: very_low
     expected_score_range: [4, 6]
 
-  # TypeScript repos: tiny → large, high → low quality
+  # Lower guard: archived, no test files, no type hints
+  - name: pdfminer
+    language: python
+    url: https://github.com/euske/pdfminer
+    commit: "423f851fc20ebd701bc4c8b5b7ba0e7904e18e3b" # last commit of the archived repo
+    size: small
+    expected_quality: very_low
+    expected_score_range: [3, 5]
+
+  # TypeScript repos
   - name: zod
     language: typescript
     url: https://github.com/colinhacks/zod
     commit: "v3.24.2"
+    reference_date: 2025-02-11
     size: medium
     expected_quality: high
     expected_score_range: [5, 7]
@@ -216,6 +259,7 @@ repos:
     language: typescript
     url: https://github.com/kysely-org/kysely
     commit: "0.27.5"
+    reference_date: 2024-12-08
     size: medium
     expected_quality: high
     expected_score_range: [6, 7]
@@ -224,6 +268,7 @@ repos:
     language: typescript
     url: https://github.com/date-fns/date-fns
     commit: "v4.1.0"
+    reference_date: 2024-09-17
     size: large
     expected_quality: high
     expected_score_range: [6, 8]
@@ -232,6 +277,7 @@ repos:
     language: typescript
     url: https://github.com/gvergnaud/ts-pattern
     commit: "v5.6.2"
+    reference_date: 2025-01-21
     size: small
     expected_quality: high
     expected_score_range: [6, 8]
@@ -240,6 +286,7 @@ repos:
     language: typescript
     url: https://github.com/Effect-TS/effect
     commit: "effect@3.13.6"
+    reference_date: 2025-03-03
     size: large
     expected_quality: medium
     expected_score_range: [5, 7]
@@ -248,6 +295,7 @@ repos:
     language: typescript
     url: https://github.com/dubzzz/fast-check
     commit: "v3.23.2"
+    reference_date: 2024-12-13
     size: medium
     expected_quality: medium
     expected_score_range: [6, 8]
@@ -256,6 +304,7 @@ repos:
     language: typescript
     url: https://github.com/blitz-js/superjson
     commit: "v2.2.2"
+    reference_date: 2024-12-05
     size: small
     expected_quality: medium
     expected_score_range: [7, 8]
@@ -264,6 +313,7 @@ repos:
     language: typescript
     url: https://github.com/changesets/changesets
     commit: "@changesets/cli@2.28.1"
+    reference_date: 2025-02-20
     size: medium
     expected_quality: medium
     expected_score_range: [6, 8]
@@ -272,6 +322,7 @@ repos:
     language: typescript
     url: https://github.com/ai/nanoid
     commit: "5.1.5"
+    reference_date: 2025-03-18
     size: tiny
     expected_quality: low
     expected_score_range: [7, 8]
@@ -280,6 +331,7 @@ repos:
     language: typescript
     url: https://github.com/vercel/ms
     commit: "6ec025f7e35899c436aaa0fbac57657af81467d3"
+    reference_date: 2025-08-27
     size: tiny
     expected_quality: low
     expected_score_range: [7, 9]
@@ -289,11 +341,12 @@ repos:
     language: typescript
     url: https://github.com/pmndrs/zustand
     commit: "v4.5.5"
+    reference_date: 2024-08-15
     size: small
     expected_quality: very_high
     expected_score_range: [7, 8]
 
-  # TypeScript lower boundary: archived 2018 Polymer project, no tests, legacy
+  # Archived Polymer project from 2018; has tests
   - name: prpl-server
     language: typescript
     url: https://github.com/Polymer/prpl-server

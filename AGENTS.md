@@ -530,7 +530,7 @@ The MMI is an architecture score from 0 to 10 from 22 criteria. Carola Lilientha
 
 ## Benchmark
 
-The benchmark suite scores 36 pinned open-source repos (12 Go, 12 Python, 12 TypeScript) and detects scoring regressions via golden files.
+The benchmark suite scores 37 pinned open-source repos (12 Go, 13 Python, 12 TypeScript) and detects scoring regressions via golden files.
 
 **Run (read-only regression check):**
 ```bash
@@ -549,7 +549,7 @@ go run ./benchmark/report   # writes benchmark/report.html
 ```
 
 **Key files:**
-- `benchmark/benchmark.yaml` — reference date and repo list with pinned commits
+- `benchmark/benchmark.yaml` — repo list with pinned commits, reference dates and expected ranges
 - `benchmark/golden/` — checked-in golden files (one JSON per repo)
 - `benchmark/report/main.go` — report generator
 - `benchmark/repos/` — cloned at runtime, gitignored
@@ -560,7 +560,9 @@ go run ./benchmark/report   # writes benchmark/report.html
 - A checkout at the pinned commit is kept for the next run. `benchmark/repos` can be a symlink to a folder outside this repository
 - `gg` has no `go.mod`, so the harness scans a copy of it in a temporary module with the `go.mod` of ARS (`scanCheckout`)
 - Every `commit` in `benchmark.yaml` is a tag or a full SHA, never a branch. A ref that cannot be fetched fails the run with the name of the repo
-- C5 looks at the history before the last commit that changes more than lock files, which is mostly HEAD, but it measures staleness up to today, so the score of a repo sinks with time. The benchmark uses `reference_date` from `benchmark.yaml` in place of today. Changing that date changes the golden files
+- C5 looks at the history before the last commit that changes more than lock files, which is mostly HEAD, but it measures staleness up to today, so the score of a repo sinks with time. The benchmark uses `reference_date` from `benchmark.yaml` in place of today: the day of the pinned commit, or the date at the top for projects without a push in two years. Changing a date changes the golden files
+- A score outside of `expected_score_range` fails the run, with `-update` too. `uuid` and `pdfminer` guard the two ends of the scale. Leave pdfminer out when you compare languages, because it was picked for its low score
+- `expected_quality` follows how popular a project is. Do not use it to judge the scores
 - C7 requires LLM and always scores -1 in the benchmark
 
 ---

@@ -182,7 +182,7 @@ The fundamental problem identified in v2 persists: the effective scoring range i
 
 ## v4 Findings — 2027-01-01 (After All Fixes)
 
-**Context:** The fixes for C1, C2, C5 and C6, the reproducible benchmark (#97), the test file detection (#98) and the import graph (#99) are merged. This section measures where the scoring model stands against GH#77 and compares options for the rest. Nothing here is implemented. The owner decides.
+**Context:** The fixes for C1, C2, C5 and C6, the reproducible benchmark (#97), the test file detection (#98) and the import graph (#99) are merged. This section measures where the scoring model stands against GH#77 and compares options for the rest. Nothing here is implemented. The owner decides. The owner chose option 4 and the share of modules in cycles on 2027-01-01. See v5 for the result.
 
 **Data:** the golden files on `main` at `26e1ffc`. The harness reproduces all 36 of them.
 
@@ -471,5 +471,137 @@ Throwaway scripts outside the repository. Options 1 to 3 use the stored category
 | effect | typescript | medium | 6.13 | 5.70 * | 5.70 * |
 | more-itertools | python | medium | 5.92 | 6.06 * | 6.06 * |
 | chardet | python | very_low | 5.68 | 5.71 | 5.71 |
+
+</details>
+
+---
+
+## v5 Findings: 2027-01-02 (After the Corrections)
+
+**Context:** Option 4 of v4 and the share of modules in cycles are merged (#111 to #121). Weights, composite and tier limits are unchanged. This section has the result and checks the new criteria of GH#77.
+
+**Data:** the golden files on `main` at `2c10ad9`, compared with v4. pdfminer is a guard that was picked because it is bad, so it is in none of the means here.
+
+### Short answer
+
+- **Of the four new criteria, two are met, one is half met and one is not measured.**
+- **The languages are still too far apart.** At the same size, Python scores 0.77 and TypeScript 0.60 below Go. The goal is 0.5.
+- **Nobody has measured yet if a higher score means that agents work better.** Only an experiment with agents can show that.
+
+### What was corrected
+
+The seven errors of v4, and more that turned up on the way:
+
+| Error | PR |
+|---|---|
+| Coupling (C1) and import complexity (C3) scored 10 for Python and TypeScript without being measured | #111 |
+| Lock files counted in C5 | #112, #119 |
+| Strict mode missed in a `tsconfig.json` with comments; `any` as a Go constraint counted as missing type safety | #113 |
+| Cycles counted in groups, not as the share of modules | #115 |
+| Names in TypeScript not counted in C2 | #116 |
+| README, changelog and contributing guide found only as Markdown | #117 |
+| Duplicates compared by the kind of statement, so normal code counted as a copy | #118 (Go), #121 (Python, TypeScript) |
+| Go source files counted as tests | #121 |
+| Averages over several languages depended on their order | #121 |
+
+### New criteria
+
+| # | Criterion | Now | Status |
+|---|---|---|---|
+| 1 | A known bad repo stays at 5.0 or below, a clean small one at 8.5 or above | pdfminer 4.38, uuid 8.75. The benchmark fails if one of them leaves its range. Both were picked with their scores known, so this only guards against a step back. | Met |
+| 2a | Every metric is measured in a language or marked as not available | No metric scores 10 without being measured. Two are always 10 for Go, because its compiler forbids import cycles and checks all types. Both are true. | Met |
+| 2b | At the same size, the languages are at most 0.5 apart | Python 0.77 and TypeScript 0.60 below Go, standard error 0.22 each. Python and TypeScript are 0.17 apart. | Not met |
+| 3 | In about 12 repos, agents succeed more often at fixed tasks if the score is higher | | Not measured |
+| 4 | The staleness factor is tested by itself, and the benchmark counts up to a date per pin | Unit tests in `internal/scoring`, `reference_date` per repo in `benchmark.yaml` | Met |
+
+With a standard error of 0.22, neither gap can be told apart from 0.5.
+
+### A date per pin
+
+The benchmark counted the age of every repo up to 2027-01-01, so it punished old pins of active projects. Now it counts up to the day of the pinned commit. Four projects had no push on GitHub for two years and keep 2027-01-01: gg, uuid, prpl-server and pdfminer.
+
+This changes the benchmark only. A scan by a user still counts up to today. 31 repos rise, colly the most (7.20 to 7.79).
+
+### Where the model stands
+
+| | v4 | All corrections | And a date per pin |
+|---|---|---|---|
+| Lowest score | 5.68 (chardet) | 5.86 (chardet) | 5.86 (chardet) |
+| Highest score | 8.88 (uuid) | 8.75 (uuid) | 8.75 (uuid) |
+| Repos from 6.0 to 8.0 | 29 of 36 | 27 of 36 | 27 of 36 |
+| Mean Go / Python / TypeScript | 7.63 / 6.90 / 7.07 | 7.69 / 6.81 / 7.12 | 7.82 / 6.90 / 7.16 |
+| Language gap of the means | 0.73 | 0.88 | 0.92 |
+| Gap to Go at the same size, Python / TypeScript | 0.59 / 0.51 | 0.73 / 0.51 | 0.77 / 0.60 |
+| Agent-Ready / Assisted / Limited | 5 / 29 / 2 | 6 / 27 / 3 | 7 / 27 / 2 |
+
+**Only "All corrections" shows what users see**, because the last column changes the benchmark and not the model. Against v4, 17 repos rise and 19 drop, by at most 0.62 (fast-check) and 0.50 (zod). Six change their tier: gin, go-humanize and more-itertools up; python-slugify, effect and zod down.
+
+### Where the gap comes from
+
+Part of the gap between the means, in points of the composite. A minus means that the language is ahead of Go.
+
+| | C1 | C2 | C3 | C4 | C5 | C6 | Sum |
+|---|---|---|---|---|---|---|---|
+| Python | 0.30 | 0.15 | 0.34 | 0.17 | −0.06 | 0.03 | 0.92 |
+| TypeScript | −0.05 | 0.07 | 0.32 | 0.21 | 0.11 | −0.01 | 0.66 |
+
+C3 is the largest part in both languages. One reason is known: without `modules_in_cycles_pct`, C3 would be 0.61 lower for Go, 0.11 higher for Python and 0.17 higher for TypeScript. C6 no longer adds to the gap, now that Go source files do not count as tests.
+
+It is open if the rest is a bias of ARS or if the chosen Go repos are better. The experiment of criterion 3 would show that too.
+
+### Known limits
+
+- Generated and copied files count like written code, for example `deno/lib/` in zod and the sample outputs of mypy in pydantic.
+- Tests in JavaScript are not read, so nanoid looks like a repo without tests.
+- `coverage_percent` takes the first report that it finds for all languages. No benchmark repo has one.
+- A clone with `--depth=1` has only one commit, so its age is that of HEAD, even if HEAD changes only lock files.
+
+### Method
+
+As in v4. The size is the number of lines in the source files without tests. With the scores of v4, this gives 0.59 and 0.51, where v4 has 0.59 and 0.52.
+
+<details>
+<summary>Scores per repo (* = another tier than in v4)</summary>
+
+| Repo | Lang | v4 | All corrections | And a date per pin |
+|---|---|---|---|---|
+| uuid | go | 8.88 | 8.75 | 8.75 |
+| result | python | 8.43 | 8.43 | 8.59 |
+| go-humanize | go | 7.81 | 8.14 * | 8.51 * |
+| ms | typescript | 8.02 | 8.48 | 8.48 |
+| gin | go | 7.75 | 8.03 * | 8.21 * |
+| color | go | 8.35 | 8.08 | 8.19 |
+| python-slugify | python | 8.03 | 7.93 * | 8.10 |
+| zustand | typescript | 7.60 | 7.89 | 7.99 |
+| cobra | go | 7.81 | 7.96 | 7.98 |
+| badger | go | 7.70 | 7.77 | 7.79 |
+| colly | go | 7.43 | 7.20 | 7.79 |
+| resty | go | 7.55 | 7.65 | 7.68 |
+| prpl-server | typescript | 7.65 | 7.64 | 7.64 |
+| viper | go | 7.36 | 7.58 | 7.61 |
+| nanoid | typescript | 7.25 | 7.36 | 7.38 |
+| fast-check | typescript | 6.69 | 7.31 | 7.35 |
+| grpc-go | go | 7.12 | 7.21 | 7.34 |
+| superjson | typescript | 7.55 | 7.23 | 7.30 |
+| tqdm | python | 6.90 | 7.18 | 7.25 |
+| date-fns | typescript | 6.82 | 7.17 | 7.25 |
+| changesets | typescript | 7.09 | 7.19 | 7.21 |
+| lo | go | 6.80 | 7.18 | 7.21 |
+| typer | python | 7.17 | 7.16 | 7.19 |
+| requests | python | 7.00 | 6.85 | 7.02 |
+| ts-pattern | typescript | 6.95 | 6.93 | 6.97 |
+| gg | go | 6.94 | 6.73 | 6.73 |
+| click | python | 6.90 | 6.64 | 6.71 |
+| rich | python | 6.99 | 6.56 | 6.63 |
+| httpx | python | 6.92 | 6.49 | 6.54 |
+| python-dateutil | python | 6.30 | 6.21 | 6.40 |
+| kysely | typescript | 6.55 | 6.35 | 6.40 |
+| pydantic | python | 6.53 | 6.23 | 6.27 |
+| more-itertools | python | 5.92 | 6.15 * | 6.19 * |
+| zod | typescript | 6.49 | 5.99 * | 6.00 |
+| effect | typescript | 6.13 | 5.94 * | 5.96 * |
+| chardet | python | 5.68 | 5.86 | 5.86 |
+
+pdfminer, the lower guard, has 4.38.
 
 </details>

@@ -93,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `duplication_rate` compares what is inside of Go statements. Scores of Go projects rise, in the benchmark by up to 0.7 points in C1 and 0.2 in the composite score. Python and TypeScript do not change (#77)
   - Before, three `if` statements in a row counted as a copy of any other three, whatever they did. The same held for `for`, `range`, `switch` and any mix of them in the same order. Now bodies, `else` branches, cases, init statements and function literals have to be the same too
   - As before, names of variables, functions and types do not matter, while names after a dot, operators and literals do
+- Go source files no longer count as tests. Go loads the source files of a package a second time for the tests in the same package, and `test_to_code_ratio` and `test_file_ratio` (C6) counted them on both sides: one file of 7 lines with one test file of 7 lines had a ratio of 2.0 and now has 1.0. C6 drops for most Go projects, in the benchmark by up to 2.4 points, and the composite score by up to 0.37 (#77)
+  - Only files that end in `_test.go` are tests, each once. So `test_isolation` and `assertion_density_avg` no longer count a helper such as `func TestAll(t *testing.T)` in a source file
 
 ## [0.0.8] - 2026-03-12
 

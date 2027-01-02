@@ -223,10 +223,11 @@ func (a *C6Analyzer) analyzeGoC6() (*types.C6Metrics, error) {
 	}
 
 	metrics := &types.C6Metrics{}
+	testFiles := goTestFiles(testPkgs)
 
-	metrics.TestFileCount = countFiles(testPkgs)
+	metrics.TestFileCount = len(testFiles)
 	metrics.SourceFileCount = countFiles(srcPkgs)
-	metrics.TestToCodeRatio = calculateTestRatio(srcPkgs, testPkgs)
+	metrics.TestToCodeRatio = calculateTestRatio(srcPkgs, testFiles)
 
 	rootDir := deriveRootDir(pkgs)
 	if rootDir != "" {
@@ -241,10 +242,40 @@ func (a *C6Analyzer) analyzeGoC6() (*types.C6Metrics, error) {
 		metrics.CoverageSource = "none"
 	}
 
-	metrics.TestIsolation = analyzeIsolation(testPkgs, metrics)
-	analyzeAssertions(testPkgs, metrics)
+	metrics.TestIsolation = analyzeIsolation(testFiles)
+	analyzeAssertions(testFiles, metrics)
 
 	return metrics, nil
+}
+
+// goTestFile is the syntax tree of a _test.go file and the package it was loaded with.
+type goTestFile struct {
+	pkg    *parser.ParsedPackage
+	syntax *ast.File
+}
+
+// endLine is the number of the last line with code.
+func (f goTestFile) endLine() int {
+	return f.pkg.Fset.Position(f.syntax.End()).Line
+}
+
+// goTestFiles returns the _test.go files of packages that were loaded for a test, each once.
+// Such a package is more than its tests: if they are in the package that they test, it holds
+// the source files of that package too.
+func goTestFiles(testPkgs []*parser.ParsedPackage) []goTestFile {
+	seen := make(map[string]bool)
+	var files []goTestFile
+	for _, pkg := range testPkgs {
+		for _, syntax := range pkg.Syntax {
+			name := pkg.Fset.File(syntax.FileStart).Name()
+			if !strings.HasSuffix(name, "_test.go") || seen[name] {
+				continue
+			}
+			seen[name] = true
+			files = append(files, goTestFile{pkg, syntax})
+		}
+	}
+	return files
 }
 
 // countFiles counts the total number of .go files across packages.
@@ -261,9 +292,12 @@ func countFiles(pkgs []*parser.ParsedPackage) int {
 }
 
 // calculateTestRatio calculates test LOC / source LOC.
-func calculateTestRatio(srcPkgs, testPkgs []*parser.ParsedPackage) float64 {
+func calculateTestRatio(srcPkgs []*parser.ParsedPackage, testFiles []goTestFile) float64 {
 	srcLOC := countLOC(srcPkgs)
-	testLOC := countLOC(testPkgs)
+	testLOC := 0
+	for _, f := range testFiles {
+		testLOC += f.endLine()
+	}
 
 	if srcLOC == 0 {
 		return 0
@@ -440,51 +474,27 @@ var externalDepPackages = map[string]bool{
 	"net/smtp":     true,
 }
 
-// analyzeIsolation checks test packages for external dependency imports.
+// analyzeIsolation checks the files of tests for external dependency imports.
 // Returns percentage of isolated tests (0-100).
-func analyzeIsolation(testPkgs []*parser.ParsedPackage, metrics *types.C6Metrics) float64 {
+func analyzeIsolation(testFiles []goTestFile) float64 {
 	totalTests := 0
 	isolatedTests := 0
 
-	for _, pkg := range testPkgs {
-		// Collect file-level imports
-		fileImports := make(map[string]map[string]bool) // filename -> set of import paths
-		for _, f := range pkg.Syntax {
-			fname := ""
-			if pkg.Fset != nil {
-				fname = pkg.Fset.Position(f.Pos()).Filename
-			}
-			imports := make(map[string]bool)
-			for _, imp := range f.Imports {
-				path := strings.Trim(imp.Path.Value, `"`)
-				imports[path] = true
-			}
-			fileImports[fname] = imports
+	for _, f := range testFiles {
+		imports := make(map[string]bool)
+		for _, imp := range f.syntax.Imports {
+			imports[strings.Trim(imp.Path.Value, `"`)] = true
 		}
+		isolated := !hasExternalDep(imports)
 
-		// Walk AST to find test functions
-		for _, f := range pkg.Syntax {
-			fname := ""
-			if pkg.Fset != nil {
-				fname = pkg.Fset.Position(f.Pos()).Filename
+		for _, decl := range f.syntax.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || !isTestFunction(fn) {
+				continue
 			}
-			imports := fileImports[fname]
-
-			for _, decl := range f.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Name == nil {
-					continue
-				}
-				if !isTestFunction(fn) {
-					continue
-				}
-
-				totalTests++
-				hasExtDep := hasExternalDep(imports)
-
-				if !hasExtDep {
-					isolatedTests++
-				}
+			totalTests++
+			if isolated {
+				isolatedTests++
 			}
 		}
 	}
@@ -564,46 +574,33 @@ var testifyAssertionMethods = map[string]bool{
 }
 
 // analyzeAssertions counts assertions per test function and populates metrics.
-func analyzeAssertions(testPkgs []*parser.ParsedPackage, metrics *types.C6Metrics) {
+func analyzeAssertions(testFiles []goTestFile, metrics *types.C6Metrics) {
 	var totalAssertions int
 	maxAssertions := 0
 	maxEntity := ""
 
-	for _, pkg := range testPkgs {
-		for _, f := range pkg.Syntax {
-			fname := ""
-			if pkg.Fset != nil {
-				fname = pkg.Fset.Position(f.Pos()).Filename
+	for _, f := range testFiles {
+		fset := f.pkg.Fset
+		for _, decl := range f.syntax.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || !isTestFunction(fn) {
+				continue
 			}
 
-			for _, decl := range f.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Name == nil {
-					continue
-				}
-				if !isTestFunction(fn) {
-					continue
-				}
+			count := countAssertions(fn)
+			totalAssertions += count
 
-				count := countAssertions(fn)
-				totalAssertions += count
+			metrics.TestFunctions = append(metrics.TestFunctions, types.TestFunctionMetric{
+				Package:        f.pkg.PkgPath,
+				Name:           fn.Name.Name,
+				File:           fset.Position(f.syntax.Pos()).Filename,
+				Line:           fset.Position(fn.Pos()).Line,
+				AssertionCount: count,
+			})
 
-				tfm := types.TestFunctionMetric{
-					Package:        pkg.PkgPath,
-					Name:           fn.Name.Name,
-					File:           fname,
-					AssertionCount: count,
-				}
-				if pkg.Fset != nil {
-					tfm.Line = pkg.Fset.Position(fn.Pos()).Line
-				}
-
-				metrics.TestFunctions = append(metrics.TestFunctions, tfm)
-
-				if count > maxAssertions {
-					maxAssertions = count
-					maxEntity = fn.Name.Name
-				}
+			if count > maxAssertions {
+				maxAssertions = count
+				maxEntity = fn.Name.Name
 			}
 		}
 	}

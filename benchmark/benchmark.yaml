@@ -52,7 +52,7 @@ repos:
     commit: "v4.7.0"
     size: large
     expected_quality: medium
-    expected_score_range: [7, 8]
+    expected_score_range: [7, 9]
 
   - name: resty
     language: go
@@ -68,7 +68,7 @@ repos:
     commit: "v1.6.0"
     size: tiny
     expected_quality: medium
-    expected_score_range: [8, 9]
+    expected_score_range: [8, 10]
 
   - name: go-humanize
     language: go

@@ -44,15 +44,16 @@ func (a *C3Analyzer) SetGoPackages(pkgs []*parser.ParsedPackage) {
 // It also returns the code graph, which the MMI reads (see package mmi).
 func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.AnalysisResult, error) {
 	metrics := &arstypes.C3Metrics{}
+	fanout := &fanoutTotal{}
 
 	if a.pkgs != nil {
-		metrics = a.analyzeGoC3()
+		metrics = a.analyzeGoC3(fanout)
 	}
 
 	metrics.Graph = arstypes.NewCodeGraph()
 	complete, cyclesKnown := true, true
 	for _, target := range targets {
-		if !a.analyzeTarget(target, metrics) {
+		if !a.analyzeTarget(target, metrics, fanout) {
 			complete = false
 			// Files that could not be read can hide a cycle. Go packages cannot.
 			cyclesKnown = cyclesKnown && target.Language == arstypes.LangGo
@@ -64,6 +65,11 @@ func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.Anal
 	if !cyclesKnown {
 		metrics.ModuleCount = 0
 	}
+	metrics.ModuleFanout = fanout.summary()
+	// A project with one language keeps the 0 that it always had without source files.
+	if !fanout.measured && shared.SeveralLanguages(a.pkgs, targets) {
+		metrics.Unavailable = map[string]bool{"module_fanout_avg": true}
+	}
 
 	return &arstypes.AnalysisResult{
 		Name:     "C3: Architecture",
@@ -74,7 +80,7 @@ func (a *C3Analyzer) Analyze(targets []*arstypes.AnalysisTarget) (*arstypes.Anal
 
 // analyzeTarget dispatches a single analysis target to the appropriate language handler.
 // It returns false if the files of the target could not be read.
-func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *arstypes.C3Metrics) bool {
+func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *arstypes.C3Metrics, fanout *fanoutTotal) bool {
 	if target.Language == arstypes.LangGo {
 		if a.pkgs == nil {
 			return false
@@ -95,8 +101,9 @@ func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *ars
 		}
 		defer parser.CloseAll(parsed)
 		maxD, avgD := shared.AnalyzeDirectoryDepth(parsed, target.RootDir)
-		mergeTargetMetrics(metrics, pyBuildImportGraph(parsed), pyDetectDeadCode(parsed),
-			maxD, avgD, shared.FilterTreeSitterFiles(parsed, isTestFileByPath))
+		graph, srcFiles := pyBuildImportGraph(parsed), shared.FilterTreeSitterFiles(parsed, isTestFileByPath)
+		mergeTargetMetrics(metrics, graph, pyDetectDeadCode(parsed), maxD, avgD, srcFiles)
+		fanout.addFiles(graph, len(srcFiles))
 
 	case arstypes.LangTypeScript:
 		parsed, err := a.tsParser.ParseTargetFiles(target)
@@ -105,8 +112,9 @@ func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *ars
 		}
 		defer parser.CloseAll(parsed)
 		maxD, avgD := shared.AnalyzeDirectoryDepth(parsed, target.RootDir)
-		mergeTargetMetrics(metrics, tsBuildImportGraph(parsed, target.RootDir), tsDetectDeadCode(parsed),
-			maxD, avgD, shared.FilterTreeSitterFiles(parsed, tsIsTestFile))
+		graph, srcFiles := tsBuildImportGraph(parsed, target.RootDir), shared.FilterTreeSitterFiles(parsed, tsIsTestFile)
+		mergeTargetMetrics(metrics, graph, tsDetectDeadCode(parsed), maxD, avgD, srcFiles)
+		fanout.addFiles(graph, len(srcFiles))
 	}
 	return true
 }
@@ -115,7 +123,6 @@ func (a *C3Analyzer) analyzeTarget(target *arstypes.AnalysisTarget, metrics *ars
 func mergeTargetMetrics(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, dead []arstypes.DeadExport, maxDepth int, avgDepth float64, srcFiles []*parser.ParsedTreeSitterFile) {
 	mergeDepthMetrics(metrics, maxDepth, avgDepth)
 	mergeCycleDeps(metrics, graph, len(srcFiles))
-	mergeFanoutMetrics(metrics, graph, len(srcFiles))
 	addImportGraph(metrics.Graph, srcFiles, graph)
 	metrics.DeadExports = append(metrics.DeadExports, dead...)
 }
@@ -140,43 +147,15 @@ func mergeCycleDeps(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, srcF
 	metrics.ModuleCount += srcFileCount
 }
 
-// mergeFanoutMetrics computes module fanout from an import graph and merges into metrics.
-func mergeFanoutMetrics(metrics *arstypes.C3Metrics, graph *shared.ImportGraph, srcFileCount int) {
-	if srcFileCount == 0 || len(graph.Forward) == 0 {
-		return
-	}
-
-	totalFanout := 0
-	maxFanout := 0
-	maxEntity := ""
-	for _, file := range slices.Sorted(maps.Keys(graph.Forward)) {
-		fanout := len(graph.Forward[file])
-		totalFanout += fanout
-		if fanout > maxFanout {
-			maxFanout = fanout
-			maxEntity = file
-		}
-	}
-
-	fanout := arstypes.MetricSummary{
-		Avg:       float64(totalFanout) / float64(len(graph.Forward)),
-		Max:       maxFanout,
-		MaxEntity: maxEntity,
-	}
-	if fanout.Max > metrics.ModuleFanout.Max {
-		metrics.ModuleFanout = fanout
-	}
-}
-
 // analyzeGoC3 runs Go-specific C3 analysis.
-func (a *C3Analyzer) analyzeGoC3() *arstypes.C3Metrics {
+func (a *C3Analyzer) analyzeGoC3(fanout *fanoutTotal) *arstypes.C3Metrics {
 	srcPkgs := filterSourcePackages(a.pkgs)
 
 	modulePath := detectModulePath(srcPkgs)
 	graph := shared.BuildImportGraph(srcPkgs, modulePath)
 
 	maxDepth, avgDepth := analyzeDirectoryDepth(srcPkgs, modulePath)
-	fanout := analyzeModuleFanout(srcPkgs, graph)
+	fanout.addPackages(srcPkgs, graph)
 	cycles := detectCircularDeps(graph)
 	importComp := analyzeImportComplexity(srcPkgs, modulePath)
 	deadExports := detectDeadCode(srcPkgs)
@@ -184,7 +163,6 @@ func (a *C3Analyzer) analyzeGoC3() *arstypes.C3Metrics {
 	return &arstypes.C3Metrics{
 		MaxDirectoryDepth: maxDepth,
 		AvgDirectoryDepth: avgDepth,
-		ModuleFanout:      fanout,
 		CircularDeps:      cycles,
 		ModuleCount:       countModules(srcPkgs),
 		ImportComplexity:  importComp,
@@ -250,32 +228,6 @@ func packageDepth(pkgPath, modulePath string) int {
 		return 0
 	}
 	return len(strings.Split(rel, "/"))
-}
-
-// analyzeModuleFanout computes average and max intra-module imports per package.
-func analyzeModuleFanout(pkgs []*parser.ParsedPackage, graph *shared.ImportGraph) arstypes.MetricSummary {
-	if len(pkgs) == 0 {
-		return arstypes.MetricSummary{}
-	}
-
-	maxFanout := 0
-	maxEntity := ""
-	totalFanout := 0
-
-	for _, pkg := range pkgs {
-		fanout := len(graph.Forward[pkg.PkgPath])
-		totalFanout += fanout
-		if fanout > maxFanout {
-			maxFanout = fanout
-			maxEntity = pkg.PkgPath
-		}
-	}
-
-	return arstypes.MetricSummary{
-		Avg:       float64(totalFanout) / float64(len(pkgs)),
-		Max:       maxFanout,
-		MaxEntity: maxEntity,
-	}
 }
 
 // analyzeImportComplexity computes the maximum import path depth across all packages.

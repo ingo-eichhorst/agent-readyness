@@ -32,6 +32,7 @@ func extractC3(ar *types.AnalysisResult) (map[string]float64, map[string]bool, m
 		if m.ImportComplexity != nil { // only Go is measured
 			values["import_complexity_avg"] = m.ImportComplexity.Avg
 		}
+		dropUnavailable(values, m.Unavailable)
 
 		return values, evidence, []string{"max_dir_depth", "module_fanout_avg", "modules_in_cycles_pct", "import_complexity_avg", "dead_exports"}
 	})

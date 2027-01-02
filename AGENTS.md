@@ -479,6 +479,13 @@ Key files to know:
 - Renderers must filter: `if ss.Weight == 0.0 { continue }`
 - Example: C7's `overall_score` deprecated in favor of M1-M5
 
+### Projects with Several Languages
+- An average over files, lines, modules or tests is the one over all languages together. Add up sums and counts with `shared.Average` and divide once at the end: then the order of the languages does not change the last digit
+- A language with nothing to measure does not count. If no language measures a metric, name it in `Unavailable` of the metrics, and the scorer and the terminal show `n/a`. A project with one language keeps its 0
+
+### Code Duplication (C1)
+- All languages have one rule for what a copy is: names of identifiers do not count, and names after a dot, operators and literals do. It is in `appendNodeProperties` (`go_hash.go`) for Go and in `describeTreeKind` (`tree_hash.go`) for Python and TypeScript. Change both together
+
 ### Modules in Cycles (C3)
 - `modules_in_cycles_pct` is the share of modules in import cycles, in percent. A module is a file in Python and TypeScript and a package in Go. All languages count together, and without any module the metric is not available. Neither is it if a Python or TypeScript file could not be read, because that file could hide a cycle
 - It replaced `circular_deps`, the number of groups. `.arsrc.yml` with the old name gets a warning. `scoring.LoadConfig` returns an error for it, but no command loads such a file today (`RenamedMetric` in `internal/scoring/config.go`)

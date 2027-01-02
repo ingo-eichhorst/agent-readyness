@@ -2,6 +2,7 @@ package scoring
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
@@ -46,6 +47,7 @@ func c6RawValues(m *types.C6Metrics) (map[string]float64, map[string]bool) {
 	}
 
 	unavailable := map[string]bool{}
+	maps.Copy(unavailable, m.Unavailable)
 	if m.CoveragePercent == -1 {
 		unavailable["coverage_percent"] = true
 	}

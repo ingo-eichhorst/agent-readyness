@@ -33,6 +33,7 @@ func extractC1(ar *types.AnalysisResult) (map[string]float64, map[string]bool, m
 		if len(m.EfferentCoupling) > 0 {
 			values["efferent_coupling_avg"] = avgMapValues(m.EfferentCoupling)
 		}
+		dropUnavailable(values, m.Unavailable)
 
 		return values, evidence, []string{"complexity_avg", "func_length_avg", "file_size_avg", "max_file_size", "large_file_pct", "afferent_coupling_avg", "efferent_coupling_avg", "duplication_rate"}
 	})

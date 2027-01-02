@@ -173,7 +173,7 @@ func TestPyAnalyzeIsolation(t *testing.T) {
 	defer parser.CloseAll(parsed)
 
 	testFuncs, _, _ := pyDetectTests(parsed)
-	isolation := pyAnalyzeIsolation(parsed, testFuncs)
+	isolation := pyAnalyzeIsolation(parsed, testFuncs).Percent()
 
 	// test_app.py only imports from app (local), no external deps
 	// So isolation should be 100%

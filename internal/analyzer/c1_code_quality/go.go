@@ -17,7 +17,6 @@ import (
 // Constants for C1 metrics computation.
 const (
 	modulePathMinParts = 3
-	toPercentC1        = 100.0
 
 	// Duplication detection thresholds shared across Go, Python, and TypeScript analyzers.
 	dupMinStatements = 3  // Minimum statement count to detect as duplicate block
@@ -56,12 +55,19 @@ const largeFileLOCThreshold = 500
 
 // c1Accumulator collects intermediate results across languages before final metric assembly.
 type c1Accumulator struct {
-	functions    []types.FunctionMetric
-	duplicates   []types.DuplicateBlock
-	totalDupRate float64
-	dupRateCount int
-	fileSizes    []types.MetricSummary
-	fileLOCs     []int // individual file line counts for large_file_pct
+	functions  []types.FunctionMetric
+	duplicates []types.DuplicateBlock
+	duplicated shared.Average      // duplicated lines among all lines
+	fileLOCs   []int               // the lines of each file
+	largest    types.MetricSummary // the largest file; has no average
+}
+
+// addFiles adds the files of one language.
+func (acc *c1Accumulator) addFiles(sizes types.MetricSummary, locs []int, dups []types.DuplicateBlock, duplicated shared.Average) {
+	shared.RaiseMax(&acc.largest, sizes)
+	acc.fileLOCs = append(acc.fileLOCs, locs...)
+	acc.duplicates = append(acc.duplicates, dups...)
+	acc.duplicated.Add(duplicated)
 }
 
 // Analyze runs all 6 C1 sub-analyses on the given packages and returns
@@ -82,6 +88,10 @@ func (a *C1Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 	}
 
 	assembleC1Metrics(metrics, acc)
+	// A project with one language keeps the 0 that it always had without source files.
+	if len(acc.fileLOCs) == 0 && shared.SeveralLanguages(a.pkgs, targets) {
+		metrics.Unavailable = map[string]bool{"file_size_avg": true, "duplication_rate": true}
+	}
 
 	return &types.AnalysisResult{
 		Name:     "C1: Code Health",
@@ -92,15 +102,9 @@ func (a *C1Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 
 // accumulateGo runs Go-specific C1 analysis and adds results to the accumulator.
 func (a *C1Analyzer) accumulateGo(acc *c1Accumulator, metrics *c1MetricsResult) {
-	goFunctions, goDuplicates, goDupRate, goFileSize, goFileLOCs, goCoupling := a.analyzeGoC1()
+	goFunctions, goDuplicates, goDuplicated, goFileSize, goFileLOCs, goCoupling := a.analyzeGoC1()
 	acc.functions = append(acc.functions, goFunctions...)
-	acc.duplicates = append(acc.duplicates, goDuplicates...)
-	if goDupRate > 0 {
-		acc.totalDupRate += goDupRate
-		acc.dupRateCount++
-	}
-	acc.fileSizes = append(acc.fileSizes, goFileSize)
-	acc.fileLOCs = append(acc.fileLOCs, goFileLOCs...)
+	acc.addFiles(goFileSize, goFileLOCs, goDuplicates, goDuplicated)
 	for k, v := range goCoupling.afferent {
 		metrics.AfferentCoupling[k] = v
 	}
@@ -124,11 +128,9 @@ func (a *C1Analyzer) accumulateTarget(target *types.AnalysisTarget, acc *c1Accum
 		defer parser.CloseAll(parsed)
 		srcFiles := shared.FilterTreeSitterFiles(parsed, shared.IsTestFileByPath)
 		acc.functions = append(acc.functions, pyAnalyzeFunctions(srcFiles)...)
-		fs, locs := treeAnalyzeFileSizes(srcFiles)
-		acc.fileSizes = append(acc.fileSizes, fs)
-		acc.fileLOCs = append(acc.fileLOCs, locs...)
-		dups, rate := treeAnalyzeDuplication(srcFiles, pyDupConfig)
-		accumulateDuplication(acc, dups, rate)
+		sizes, locs := treeAnalyzeFileSizes(srcFiles)
+		dups, duplicated := treeAnalyzeDuplication(srcFiles, pyDupConfig)
+		acc.addFiles(sizes, locs, dups, duplicated)
 
 	case types.LangTypeScript:
 		parsed, err := a.tsParser.ParseTargetFiles(target)
@@ -138,20 +140,9 @@ func (a *C1Analyzer) accumulateTarget(target *types.AnalysisTarget, acc *c1Accum
 		defer parser.CloseAll(parsed)
 		srcFiles := shared.FilterTreeSitterFiles(parsed, shared.TsIsTestFile)
 		acc.functions = append(acc.functions, tsAnalyzeFunctions(srcFiles)...)
-		fs, locs := treeAnalyzeFileSizes(srcFiles)
-		acc.fileSizes = append(acc.fileSizes, fs)
-		acc.fileLOCs = append(acc.fileLOCs, locs...)
-		dups, rate := treeAnalyzeDuplication(srcFiles, tsDupConfig)
-		accumulateDuplication(acc, dups, rate)
-	}
-}
-
-// accumulateDuplication adds duplication results to the accumulator.
-func accumulateDuplication(acc *c1Accumulator, dups []types.DuplicateBlock, rate float64) {
-	acc.duplicates = append(acc.duplicates, dups...)
-	if rate > 0 {
-		acc.totalDupRate += rate
-		acc.dupRateCount++
+		sizes, locs := treeAnalyzeFileSizes(srcFiles)
+		dups, duplicated := treeAnalyzeDuplication(srcFiles, tsDupConfig)
+		acc.addFiles(sizes, locs, dups, duplicated)
 	}
 }
 
@@ -161,35 +152,19 @@ func assembleC1Metrics(metrics *c1MetricsResult, acc *c1Accumulator) {
 	metrics.CyclomaticComplexity = computeComplexitySummary(acc.functions)
 	metrics.FunctionLength = computeFunctionLengthSummary(acc.functions)
 	metrics.DuplicatedBlocks = acc.duplicates
-	metrics.FileSize = mergeFileSizes(acc.fileSizes)
-	if acc.dupRateCount > 0 {
-		metrics.DuplicationRate = acc.totalDupRate / float64(acc.dupRateCount)
-	}
-	// Compute percentage of files exceeding the large file threshold.
-	if len(acc.fileLOCs) > 0 {
-		largeCount := 0
-		for _, loc := range acc.fileLOCs {
-			if loc > largeFileLOCThreshold {
-				largeCount++
-			}
-		}
-		metrics.LargeFilePct = float64(largeCount) / float64(len(acc.fileLOCs)) * toPercentC1
-	}
-}
+	metrics.DuplicationRate = acc.duplicated.Percent()
 
-// mergeFileSizes picks the best file size summary across languages using max-based approach.
-func mergeFileSizes(sizes []types.MetricSummary) types.MetricSummary {
-	if len(sizes) == 0 {
-		return types.MetricSummary{}
-	}
-	best := sizes[0]
-	for _, fs := range sizes[1:] {
-		if fs.Max > best.Max {
-			best.Max = fs.Max
-			best.MaxEntity = fs.MaxEntity
+	size := shared.Average{Count: len(acc.fileLOCs)}
+	large := shared.Average{Count: len(acc.fileLOCs)}
+	for _, loc := range acc.fileLOCs {
+		size.Sum += loc
+		if loc > largeFileLOCThreshold {
+			large.Sum++
 		}
 	}
-	return best
+	metrics.FileSize = acc.largest
+	metrics.FileSize.Avg = size.Value()
+	metrics.LargeFilePct = large.Percent()
 }
 
 // goCouplingResult holds afferent and efferent coupling maps from Go analysis.
@@ -199,7 +174,7 @@ type goCouplingResult struct {
 }
 
 // analyzeGoC1 runs Go-specific C1 analysis and returns its components.
-func (a *C1Analyzer) analyzeGoC1() ([]types.FunctionMetric, []types.DuplicateBlock, float64, types.MetricSummary, []int, goCouplingResult) {
+func (a *C1Analyzer) analyzeGoC1() ([]types.FunctionMetric, []types.DuplicateBlock, shared.Average, types.MetricSummary, []int, goCouplingResult) {
 	pkgs := a.pkgs
 	var srcPkgs []*parser.ParsedPackage
 	for _, pkg := range pkgs {
@@ -211,9 +186,9 @@ func (a *C1Analyzer) analyzeGoC1() ([]types.FunctionMetric, []types.DuplicateBlo
 
 	functions := analyzeFunctions(srcPkgs)
 	fileSize, fileLOCs := analyzeFileSizes(srcPkgs)
-	duplicates, dupRate := analyzeDuplication(srcPkgs)
+	duplicates, duplicated := analyzeDuplication(srcPkgs)
 
-	return functions, duplicates, dupRate, fileSize, fileLOCs, analyzeCoupling(srcPkgs)
+	return functions, duplicates, duplicated, fileSize, fileLOCs, analyzeCoupling(srcPkgs)
 }
 
 // analyzeCoupling counts for each package which packages of the module import it and which
@@ -448,8 +423,8 @@ func detectModulePath(pkgs []*parser.ParsedPackage) string {
 // - dupMinStatements=3: Reduces false positives from trivial assignments/returns
 // - dupMinLines=6: Focuses on substantial duplicated logic worth refactoring
 //
-// Returns the longest duplicate blocks and the duplication rate (% of lines duplicated).
-func analyzeDuplication(pkgs []*parser.ParsedPackage) ([]types.DuplicateBlock, float64) {
+// Returns the longest duplicate blocks and how many of all lines are duplicated.
+func analyzeDuplication(pkgs []*parser.ParsedPackage) ([]types.DuplicateBlock, shared.Average) {
 	sequences, totalLines := collectStatementSequences(pkgs)
 	return findDuplicates(sequences, totalLines, dupMaxBlocks)
 }

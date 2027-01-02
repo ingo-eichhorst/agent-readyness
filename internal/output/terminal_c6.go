@@ -37,8 +37,12 @@ func renderC6(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 	bold.Fprintln(w, "C6: Testing")
 	fmt.Fprintln(w, "────────────────────────────────────────")
 
-	tr := colorForFloatInverse(m.TestToCodeRatio, c6TestRatioRed, c6TestRatioYellow)
-	tr.Fprintf(w, "  Test-to-code ratio:  %.2f\n", m.TestToCodeRatio)
+	if m.Unavailable["test_to_code_ratio"] {
+		fmt.Fprintln(w, "  Test-to-code ratio:  n/a (no source files)")
+	} else {
+		tr := colorForFloatInverse(m.TestToCodeRatio, c6TestRatioRed, c6TestRatioYellow)
+		tr.Fprintf(w, "  Test-to-code ratio:  %.2f\n", m.TestToCodeRatio)
+	}
 
 	if m.CoveragePercent >= 0 {
 		cov := colorForFloatInverse(m.CoveragePercent, c6CoverageRed, c6CoverageYellow)
@@ -51,8 +55,12 @@ func renderC6(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 		fmt.Fprintln(w, "  Test isolation:      n/a (only type-definition tests)")
 		fmt.Fprintln(w, "  Assertion density:   n/a (only type-definition tests)")
 	} else {
-		iso := colorForFloatInverse(m.TestIsolation, c6IsolationRed, c6IsolationYellow)
-		iso.Fprintf(w, "  Test isolation:      %.0f%%\n", m.TestIsolation)
+		if m.Unavailable["test_isolation"] {
+			fmt.Fprintln(w, "  Test isolation:      n/a (no test functions found)")
+		} else {
+			iso := colorForFloatInverse(m.TestIsolation, c6IsolationRed, c6IsolationYellow)
+			iso.Fprintf(w, "  Test isolation:      %.0f%%\n", m.TestIsolation)
+		}
 
 		ad := colorForFloat(m.AssertionDensity.Avg, c6AssertionNoThreshold, c6AssertionNoThreshold)
 		ad.Fprintf(w, "  Assertion density:   %.1f avg\n", m.AssertionDensity.Avg)

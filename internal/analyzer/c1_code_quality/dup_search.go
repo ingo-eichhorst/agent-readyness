@@ -9,6 +9,7 @@ import (
 	"hash/fnv"
 	"slices"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 )
 
@@ -72,17 +73,14 @@ func appendWindows(sequences []dupSeq, stmts []dupStmt) []dupSeq {
 
 // findDuplicates compares sequences by hash. Two sequences with the same hash that do
 // not overlap are partners, and each such pair is a duplicate block. It returns the
-// longest maxBlocks blocks and the percentage of lines that lie in any block.
+// longest maxBlocks blocks and how many of totalLines lie in any block.
 //
 // A group of n equal sequences has up to n*(n-1)/2 pairs, and real code has groups with
 // thousands of sequences. So nothing here may walk all pairs.
-func findDuplicates(sequences []dupSeq, totalLines, maxBlocks int) ([]types.DuplicateBlock, float64) {
+func findDuplicates(sequences []dupSeq, totalLines, maxBlocks int) ([]types.DuplicateBlock, shared.Average) {
 	groups := groupByHash(sequences)
-	rate := 0.0
-	if totalLines > 0 {
-		rate = float64(countDuplicatedLines(groups)) / float64(totalLines) * toPercentC1
-	}
-	return longestBlocks(groups, maxBlocks), rate
+	duplicated := shared.Average{Sum: countDuplicatedLines(groups), Count: totalLines}
+	return longestBlocks(groups, maxBlocks), duplicated
 }
 
 // groupByHash puts sequences with the same hash into one group. Groups come in the

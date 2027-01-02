@@ -42,8 +42,12 @@ func renderC3(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 	dd.Fprintf(w, "  Max directory depth: %d\n", m.MaxDirectoryDepth)
 	fmt.Fprintf(w, "  Avg directory depth: %.1f\n", m.AvgDirectoryDepth)
 
-	fo := colorForFloat(m.ModuleFanout.Avg, c3FanoutGreen, c3FanoutYellow)
-	fo.Fprintf(w, "  Avg module fanout:   %.1f\n", m.ModuleFanout.Avg)
+	if m.Unavailable["module_fanout_avg"] {
+		fmt.Fprintln(w, "  Avg module fanout:   n/a (no source files)")
+	} else {
+		fo := colorForFloat(m.ModuleFanout.Avg, c3FanoutGreen, c3FanoutYellow)
+		fo.Fprintf(w, "  Avg module fanout:   %.1f\n", m.ModuleFanout.Avg)
+	}
 
 	if inCycles, pct, ok := m.ModulesInCycles(); ok {
 		cc := colorForFloat(pct, c3InCyclesGreen, c3InCyclesYellow)

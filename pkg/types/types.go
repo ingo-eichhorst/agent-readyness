@@ -129,6 +129,9 @@ type C1Metrics struct {
 	AfferentCoupling     map[string]int // pkg path -> incoming dep count; empty if not measured (only Go is)
 	EfferentCoupling     map[string]int // pkg path -> outgoing dep count; empty if not measured (only Go is)
 	DuplicationRate      float64        // percentage 0-100
+	// Unavailable has the names of the metrics that no language of the project measures.
+	// It is only set if there are several languages.
+	Unavailable map[string]bool
 	// DuplicatedBlocks holds only the longest few per language, for the evidence.
 	DuplicatedBlocks []DuplicateBlock
 	Functions        []FunctionMetric // per-function detail
@@ -147,6 +150,9 @@ type C3Metrics struct {
 	ImportComplexity  *MetricSummary // avg relative path segments; nil if not measured (only Go is)
 	DeadExports       []DeadExport   // unreferenced exported symbols
 	Graph             *CodeGraph     // nil if the files of a language could not be read
+	// Unavailable has the names of the metrics that no language of the project measures.
+	// It is only set if there are several languages.
+	Unavailable map[string]bool
 }
 
 // IsCategoryMetrics marks C3Metrics as a CategoryMetrics implementation.
@@ -233,6 +239,9 @@ type C6Metrics struct {
 	TestIsolation               float64       // percentage of tests without external deps
 	AssertionDensity            MetricSummary // assertions per test function
 	TestFunctions               []TestFunctionMetric
+	// Unavailable has the names of the metrics that no language of the project measures.
+	// It is only set if there are several languages.
+	Unavailable map[string]bool
 }
 
 // TestFunctionMetric holds per-test-function data.

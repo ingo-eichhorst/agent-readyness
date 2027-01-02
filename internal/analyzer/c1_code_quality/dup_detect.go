@@ -39,7 +39,7 @@ type langDupConfig struct {
 
 // treeAnalyzeDuplication detects duplicate code blocks using statement-sequence hashing.
 // Language-specific behavior is controlled by cfg.
-func treeAnalyzeDuplication(files []*parser.ParsedTreeSitterFile, cfg langDupConfig) ([]types.DuplicateBlock, float64) {
+func treeAnalyzeDuplication(files []*parser.ParsedTreeSitterFile, cfg langDupConfig) ([]types.DuplicateBlock, shared.Average) {
 	sequences, totalLines := treeCollectAllDupSequences(files, cfg)
 	return findDuplicates(sequences, totalLines, dupMaxBlocks)
 }

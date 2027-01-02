@@ -3,7 +3,6 @@ package c1
 import (
 	"cmp"
 	"fmt"
-	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -89,8 +88,8 @@ func TestFindDuplicates_SameAsPairByPair(t *testing.T) {
 			return cmp.Or(cmp.Compare(b.LineCount, a.LineCount), cmp.Compare(a.FileA, b.FileA), cmp.Compare(a.StartA, b.StartA))
 		})
 		for _, maxBlocks := range []int{1, dupMaxBlocks, len(all) + 1} {
-			blocks, rate := findDuplicates(sequences, totalLines, maxBlocks)
-			if rate != wantRate {
+			blocks, duplicated := findDuplicates(sequences, totalLines, maxBlocks)
+			if rate := duplicated.Percent(); rate != wantRate {
 				t.Fatalf("round %d: rate = %v, want %v\n%v", round, rate, wantRate, sequences)
 			}
 			if want := sorted[:min(maxBlocks, len(sorted))]; !slices.Equal(blocks, want) {
@@ -131,7 +130,7 @@ func TestFindDuplicates_Partners(t *testing.T) {
 		name      string
 		sequences []dupSeq
 		blocks    int
-		lines     float64
+		lines     int
 	}{
 		{"none", nil, 0, 0},
 		{"single", []dupSeq{{1, "a", 1, 6}}, 0, 0},
@@ -144,15 +143,15 @@ func TestFindDuplicates_Partners(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			blocks, rate := findDuplicates(tt.sequences, 100, dupMaxBlocks)
-			if len(blocks) != tt.blocks || math.Abs(rate-tt.lines) > 1e-9 {
-				t.Errorf("got %d blocks and %v lines, want %d and %v", len(blocks), rate, tt.blocks, tt.lines)
+			blocks, duplicated := findDuplicates(tt.sequences, 100, dupMaxBlocks)
+			if len(blocks) != tt.blocks || duplicated.Sum != tt.lines {
+				t.Errorf("got %d blocks and %d lines, want %d and %d", len(blocks), duplicated.Sum, tt.blocks, tt.lines)
 			}
 		})
 	}
 
-	if _, rate := findDuplicates(nil, 0, dupMaxBlocks); rate != 0 {
-		t.Errorf("rate without any line = %v, want 0", rate)
+	if _, duplicated := findDuplicates(nil, 0, dupMaxBlocks); duplicated.Percent() != 0 {
+		t.Errorf("rate without any line = %v, want 0", duplicated.Percent())
 	}
 }
 
@@ -166,9 +165,9 @@ func TestFindDuplicates_LargeGroup(t *testing.T) {
 		for i := range sequences {
 			sequences[i] = dupSeq{hash: 1, file: "a.go", startLine: i*10 + 1, endLine: i*10 + 6}
 		}
-		blocks, rate := findDuplicates(sequences, n*10, dupMaxBlocks)
-		if len(blocks) != dupMaxBlocks || math.Abs(rate-60) > 1e-9 {
-			t.Errorf("got %d blocks and a rate of %v, want %d and 60", len(blocks), rate, dupMaxBlocks)
+		blocks, duplicated := findDuplicates(sequences, n*10, dupMaxBlocks)
+		if len(blocks) != dupMaxBlocks || duplicated.Sum != n*6 {
+			t.Errorf("got %d blocks and %d lines, want %d and %d", len(blocks), duplicated.Sum, dupMaxBlocks, n*6)
 		}
 	})
 
@@ -179,14 +178,14 @@ func TestFindDuplicates_LargeGroup(t *testing.T) {
 		for i := range sequences {
 			sequences[i] = dupSeq{hash: 1, file: "a.go", startLine: i + 1, endLine: 2*n + 10 - i}
 		}
-		if blocks, rate := findDuplicates(sequences, 2*n+10, dupMaxBlocks); len(blocks) != 0 || rate != 0 {
-			t.Errorf("got %d blocks and a rate of %v, want none", len(blocks), rate)
+		if blocks, duplicated := findDuplicates(sequences, 2*n+10, dupMaxBlocks); len(blocks) != 0 || duplicated.Sum != 0 {
+			t.Errorf("got %d blocks and %d lines, want none", len(blocks), duplicated.Sum)
 		}
 
 		sequences = append(sequences, dupSeq{hash: 1, file: "b.go", startLine: 1, endLine: 10})
-		blocks, rate := findDuplicates(sequences, 2*n+20, dupMaxBlocks)
-		if len(blocks) != dupMaxBlocks || rate != 100 {
-			t.Errorf("got %d blocks and a rate of %v, want %d and 100", len(blocks), rate, dupMaxBlocks)
+		blocks, duplicated := findDuplicates(sequences, 2*n+20, dupMaxBlocks)
+		if len(blocks) != dupMaxBlocks || duplicated.Percent() != 100 {
+			t.Errorf("got %d blocks and a rate of %v, want %d and 100", len(blocks), duplicated.Percent(), dupMaxBlocks)
 		}
 	})
 }

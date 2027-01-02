@@ -310,9 +310,9 @@ func TestTreeAnalyzeDuplication_Content(t *testing.T) {
 					other = strings.ReplaceAll(other, tt.old, tt.new)
 				}
 				parsed := parseTreeSource(t, file.name, file.before+file.original+file.between+other+file.after)
-				blocks, rate := treeAnalyzeDuplication([]*parser.ParsedTreeSitterFile{parsed}, treeConfig(parsed))
-				if got := len(blocks) == 1 && rate > 0; got != tt.want {
-					t.Errorf("found = %v, want %v: %v, rate %v", got, tt.want, blocks, rate)
+				blocks, duplicated := treeAnalyzeDuplication([]*parser.ParsedTreeSitterFile{parsed}, treeConfig(parsed))
+				if got := len(blocks) == 1 && duplicated.Sum > 0; got != tt.want {
+					t.Errorf("found = %v, want %v: %v, %d lines", got, tt.want, blocks, duplicated.Sum)
 				}
 			})
 		}

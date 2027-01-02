@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ingo-eichhorst/agent-readyness/internal/analyzer/shared"
 	"github.com/ingo-eichhorst/agent-readyness/internal/parser"
 	"github.com/ingo-eichhorst/agent-readyness/pkg/types"
 	"golang.org/x/tools/cover"
@@ -28,6 +29,17 @@ func countLOCByTestFunc(files []*parser.ParsedTreeSitterFile, isTestFile func(st
 		}
 	}
 	return
+}
+
+// countIsolated counts the test functions in files without external dependencies.
+func countIsolated(testFuncs []types.TestFunctionMetric, testFileHasExtDep map[string]bool) shared.Average {
+	isolated := shared.Average{Count: len(testFuncs)}
+	for _, tf := range testFuncs {
+		if !testFileHasExtDep[tf.File] {
+			isolated.Sum++
+		}
+	}
+	return isolated
 }
 
 // updateAssertionDensity recomputes assertion density from all test functions in metrics.
@@ -91,9 +103,10 @@ func (a *C6Analyzer) SetGoPackages(pkgs []*parser.ParsedPackage) {
 // Analyze runs all 5 C6 sub-metrics over the parsed packages.
 func (a *C6Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisResult, error) {
 	metrics := &types.C6Metrics{}
+	totals := &testTotals{}
 
 	if a.pkgs != nil {
-		goMetrics, err := a.analyzeGoC6()
+		goMetrics, err := a.analyzeGoC6(totals)
 		if err != nil {
 			return nil, err
 		}
@@ -101,7 +114,14 @@ func (a *C6Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 	}
 
 	for _, target := range targets {
-		a.analyzeTarget(target, metrics)
+		a.analyzeTarget(target, metrics, totals)
+	}
+
+	metrics.TestToCodeRatio = totals.linesPerLine.Value()
+	metrics.TestIsolation = totals.isolated.Percent()
+	// A project with one language keeps the 0 that it always had if there is nothing to measure.
+	if shared.SeveralLanguages(a.pkgs, targets) {
+		metrics.Unavailable = totals.notMeasured()
 	}
 
 	if metrics.CoverageSource == "" {
@@ -116,18 +136,33 @@ func (a *C6Analyzer) Analyze(targets []*types.AnalysisTarget) (*types.AnalysisRe
 	}, nil
 }
 
+// testTotals adds up what the ratio and the isolation are computed from, over all languages.
+type testTotals struct {
+	linesPerLine shared.Average // lines of tests per line of source code
+	isolated     shared.Average // isolated test functions among all
+}
+
+// notMeasured returns the names of the metrics that no language measures.
+func (t *testTotals) notMeasured() map[string]bool {
+	names := make(map[string]bool)
+	if t.linesPerLine.Count == 0 {
+		names["test_to_code_ratio"] = true
+	}
+	if t.isolated.Count == 0 {
+		names["test_isolation"] = true
+	}
+	return names
+}
+
 // langTestResult holds intermediate test analysis results for a single language target.
 type langTestResult struct {
 	testFuncs     []types.TestFunctionMetric
 	testFileCount int
 	srcFileCount  int
-	testLOC       int
-	srcLOC        int
-	isolation     float64
 }
 
 // analyzeTarget dispatches a single analysis target to the appropriate language handler.
-func (a *C6Analyzer) analyzeTarget(target *types.AnalysisTarget, metrics *types.C6Metrics) {
+func (a *C6Analyzer) analyzeTarget(target *types.AnalysisTarget, metrics *types.C6Metrics, totals *testTotals) {
 	if a.tsParser == nil {
 		return
 	}
@@ -141,9 +176,9 @@ func (a *C6Analyzer) analyzeTarget(target *types.AnalysisTarget, metrics *types.
 		defer parser.CloseAll(parsed)
 		testFuncs, testFileCount, srcFileCount := pyDetectTests(parsed)
 		testLOC, srcLOC := pyCountLOC(parsed)
-		isolation := pyAnalyzeIsolation(parsed, testFuncs)
-		r := langTestResult{testFuncs, testFileCount, srcFileCount, testLOC, srcLOC, isolation}
-		mergeTestResults(metrics, r)
+		mergeTestResults(metrics, langTestResult{testFuncs, testFileCount, srcFileCount})
+		totals.linesPerLine.Add(shared.Average{Sum: testLOC, Count: srcLOC})
+		totals.isolated.Add(pyAnalyzeIsolation(parsed, testFuncs))
 
 	case types.LangTypeScript:
 		parsed, err := a.tsParser.ParseTargetFiles(target)
@@ -153,9 +188,9 @@ func (a *C6Analyzer) analyzeTarget(target *types.AnalysisTarget, metrics *types.
 		defer parser.CloseAll(parsed)
 		testFuncs, testFileCount, srcFileCount := tsDetectTests(parsed)
 		testLOC, srcLOC := tsCountLOC(parsed)
-		isolation := tsAnalyzeIsolation(parsed, testFuncs)
-		r := langTestResult{testFuncs, testFileCount, srcFileCount, testLOC, srcLOC, isolation}
-		mergeTestResults(metrics, r)
+		mergeTestResults(metrics, langTestResult{testFuncs, testFileCount, srcFileCount})
+		totals.linesPerLine.Add(shared.Average{Sum: testLOC, Count: srcLOC})
+		totals.isolated.Add(tsAnalyzeIsolation(parsed, testFuncs))
 		metrics.TypeDefinitionTestFileCount += tsCountTypeDefinitionTests(parsed)
 	}
 
@@ -163,39 +198,11 @@ func (a *C6Analyzer) analyzeTarget(target *types.AnalysisTarget, metrics *types.
 	updateAssertionDensity(metrics)
 }
 
-// mergeTestResults blends a language target's test results into the combined metrics.
+// mergeTestResults adds a language target's tests to the combined metrics.
 func mergeTestResults(metrics *types.C6Metrics, r langTestResult) {
 	metrics.TestFileCount += r.testFileCount
 	metrics.SourceFileCount += r.srcFileCount
 	metrics.TestFunctions = append(metrics.TestFunctions, r.testFuncs...)
-	blendTestRatio(metrics, r.testLOC, r.srcLOC)
-	// Only blend isolation when the language target has test functions;
-	// a language with zero tests should not drag down (or inflate) the score.
-	if len(r.testFuncs) > 0 {
-		blendIsolation(metrics, r.isolation)
-	}
-}
-
-// blendTestRatio merges a language's test-to-code ratio into the combined metrics.
-func blendTestRatio(metrics *types.C6Metrics, testLOC, srcLOC int) {
-	if srcLOC <= 0 {
-		return
-	}
-	ratio := float64(testLOC) / float64(srcLOC)
-	if metrics.TestToCodeRatio > 0 {
-		metrics.TestToCodeRatio = (metrics.TestToCodeRatio + ratio) / 2
-	} else {
-		metrics.TestToCodeRatio = ratio
-	}
-}
-
-// blendIsolation merges a language's test isolation score into the combined metrics.
-func blendIsolation(metrics *types.C6Metrics, isolation float64) {
-	if metrics.TestIsolation > 0 {
-		metrics.TestIsolation = (metrics.TestIsolation + isolation) / 2
-	} else {
-		metrics.TestIsolation = isolation
-	}
 }
 
 // mergeCoverage attempts to parse coverage files for a target and merge into metrics.
@@ -210,8 +217,8 @@ func (a *C6Analyzer) mergeCoverage(target *types.AnalysisTarget, metrics *types.
 	}
 }
 
-// analyzeGoC6 runs Go-specific C6 analysis.
-func (a *C6Analyzer) analyzeGoC6() (*types.C6Metrics, error) {
+// analyzeGoC6 runs Go-specific C6 analysis and adds the numbers of Go to the totals.
+func (a *C6Analyzer) analyzeGoC6(totals *testTotals) (*types.C6Metrics, error) {
 	pkgs := a.pkgs
 	var srcPkgs, testPkgs []*parser.ParsedPackage
 	for _, pkg := range pkgs {
@@ -227,7 +234,7 @@ func (a *C6Analyzer) analyzeGoC6() (*types.C6Metrics, error) {
 
 	metrics.TestFileCount = len(testFiles)
 	metrics.SourceFileCount = countFiles(srcPkgs)
-	metrics.TestToCodeRatio = calculateTestRatio(srcPkgs, testFiles)
+	totals.linesPerLine.Add(countTestLines(srcPkgs, testFiles))
 
 	rootDir := deriveRootDir(pkgs)
 	if rootDir != "" {
@@ -242,7 +249,7 @@ func (a *C6Analyzer) analyzeGoC6() (*types.C6Metrics, error) {
 		metrics.CoverageSource = "none"
 	}
 
-	metrics.TestIsolation = analyzeIsolation(testFiles)
+	totals.isolated.Add(analyzeIsolation(testFiles))
 	analyzeAssertions(testFiles, metrics)
 
 	return metrics, nil
@@ -291,18 +298,13 @@ func countFiles(pkgs []*parser.ParsedPackage) int {
 	return count
 }
 
-// calculateTestRatio calculates test LOC / source LOC.
-func calculateTestRatio(srcPkgs []*parser.ParsedPackage, testFiles []goTestFile) float64 {
-	srcLOC := countLOC(srcPkgs)
-	testLOC := 0
+// countTestLines counts the lines of tests per line of source code.
+func countTestLines(srcPkgs []*parser.ParsedPackage, testFiles []goTestFile) shared.Average {
+	lines := shared.Average{Count: countLOC(srcPkgs)}
 	for _, f := range testFiles {
-		testLOC += f.endLine()
+		lines.Sum += f.endLine()
 	}
-
-	if srcLOC == 0 {
-		return 0
-	}
-	return float64(testLOC) / float64(srcLOC)
+	return lines
 }
 
 // countLOC counts total lines of code across packages using fset positions.
@@ -475,10 +477,9 @@ var externalDepPackages = map[string]bool{
 }
 
 // analyzeIsolation checks the files of tests for external dependency imports.
-// Returns percentage of isolated tests (0-100).
-func analyzeIsolation(testFiles []goTestFile) float64 {
-	totalTests := 0
-	isolatedTests := 0
+// Returns how many of the test functions are isolated.
+func analyzeIsolation(testFiles []goTestFile) shared.Average {
+	var tests shared.Average
 
 	for _, f := range testFiles {
 		imports := make(map[string]bool)
@@ -492,17 +493,13 @@ func analyzeIsolation(testFiles []goTestFile) float64 {
 			if !ok || !isTestFunction(fn) {
 				continue
 			}
-			totalTests++
+			tests.Count++
 			if isolated {
-				isolatedTests++
+				tests.Sum++
 			}
 		}
 	}
-
-	if totalTests == 0 {
-		return 0 // No tests = isolation is unmeasurable, not 100%
-	}
-	return float64(isolatedTests) / float64(totalTests) * toPercentC6
+	return tests
 }
 
 // isTestFunction checks if a function declaration is a test function.

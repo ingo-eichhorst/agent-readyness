@@ -9,6 +9,7 @@ import (
 	goparser "go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -313,14 +314,16 @@ func collectExampleContent(rootDir string) string {
 	return truncateExampleContent(examples.String())
 }
 
+// collectExamplesFromDirectory adds the first examples of the first folder that has any.
 func collectExamplesFromDirectory(rootDir string, examples *strings.Builder) bool {
-	examplesDirs := []string{
-		filepath.Join(rootDir, "examples"),
-		filepath.Join(rootDir, "example"),
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return false
 	}
+	defer root.Close()
 
-	for _, dir := range examplesDirs {
-		if collectExampleFilesFromDir(dir, examples) {
+	for _, folder := range exampleFolders {
+		if collectExampleFilesFromDir(root, folder, examples) {
 			return true
 		}
 	}
@@ -328,8 +331,10 @@ func collectExamplesFromDirectory(rootDir string, examples *strings.Builder) boo
 	return false
 }
 
-func collectExampleFilesFromDir(dir string, examples *strings.Builder) bool {
-	entries, err := os.ReadDir(dir)
+// collectExampleFilesFromDir adds the first maxExampleFiles code files of a folder below
+// root. A file that cannot be read is skipped and does not count.
+func collectExampleFilesFromDir(root *os.Root, folder string, examples *strings.Builder) bool {
+	entries, err := listFolder(root, folder)
 	if err != nil {
 		return false
 	}
@@ -341,9 +346,9 @@ func collectExampleFilesFromDir(dir string, examples *strings.Builder) bool {
 		}
 		ext := strings.ToLower(filepath.Ext(entry.Name()))
 		if ext == ".go" || ext == ".py" || ext == ".ts" || ext == ".js" {
-			content, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+			content, err := readDoc(root, path.Join(folder, entry.Name()))
 			if err == nil {
-				examples.WriteString(fmt.Sprintf("=== %s ===\n%s\n\n", entry.Name(), string(content)))
+				examples.WriteString(fmt.Sprintf("=== %s ===\n%s\n\n", entry.Name(), content))
 				count++
 			}
 		}
@@ -467,12 +472,13 @@ func countSampledFiles(rootDir string) int {
 	}
 
 	// Examples
-	examplesDirs := []string{
-		filepath.Join(rootDir, "examples"),
-		filepath.Join(rootDir, "example"),
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return count
 	}
-	for _, dir := range examplesDirs {
-		entries, err := os.ReadDir(dir)
+	defer root.Close()
+	for _, folder := range exampleFolders {
+		entries, err := listFolder(root, folder)
 		if err == nil {
 			for _, entry := range entries {
 				if !entry.IsDir() {

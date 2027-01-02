@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Code examples count in reStructuredText (literal blocks, `code-block`, `code` and doctest lines) and in AsciiDoc (`[source]` blocks) too
   - In `.rst` and `.adoc`, markup does not count as words. Markdown is counted as before
   - Only regular files count, and only the first 1 MiB of each. A folder called `CHANGELOG`, an absolute symlink and a symlink that leads out of the folder no longer count. A symlink to a pipe no longer blocks the scan
+- C4 reads the files in `examples/` and `example/` with the same checks as the other documentation files: only regular files below the scanned folder, only the first 1 MiB of each, and no absolute symlinks. A file or folder that fails a check is skipped. This matters only with LLM features, and the examples of most projects stay the same
 - C2 no longer rates type safety too low in these cases, so most scores that change rise (#77)
   - TypeScript: strict mode is found in a `tsconfig.json` with comments or trailing commas, as `tsc --init` and Vite write it, and in a file that it `extends`. Packages such as `@tsconfig/strictest` are still not looked up
   - TypeScript: a config with `strict` and `"strictNullChecks": false` no longer counts as null-safe. Here the score drops

@@ -96,6 +96,10 @@ func TestReference_LastChange(t *testing.T) {
 		{"lock file renamed to code", run("mv", "go.sum", "sums.go"), 40},
 		{"mode of a file", run("update-index", "--chmod=+x", "main.go"), 40},
 		{"no files", commit(nil), 40},
+		{"no files, after a lock file", func(repo testRepo) {
+			commit(map[string]int{"go.sum": 1})(repo)
+			repo.commit(gitCommit{50, "bot", nil})
+		}, 50},
 		{"merge of code", merge(map[string]int{"util.go": 1}), 40},
 		{"merge of a lock file and code", merge(map[string]int{"go.sum": 1, "util.go": 1}), 40},
 		{"lock file after a merge of code", func(repo testRepo) {

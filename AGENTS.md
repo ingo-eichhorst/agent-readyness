@@ -10,7 +10,7 @@ This file provides precise, executable instructions for AI coding agents working
 
 **Name:** Agent Readiness Score (ARS)
 **Type:** CLI tool for measuring codebase AI-readiness
-**Language:** Go 1.21+
+**Language:** Go, always the newest version. It stands only in `go.mod`, and the workflows read it from there
 **Stack:** Go stdlib, Tree-sitter (Python/TypeScript parsing), go-charts (HTML reports)
 
 ---

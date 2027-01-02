@@ -27,7 +27,7 @@ Agent Readiness Score (ARS) is a CLI tool that measures how ready a codebase is 
 
 ### Prerequisites
 
-- Go 1.21 or later
+- Go 1.21 or later. ARS needs the version in `go.mod`, and Go downloads it by itself
 - Git
 - (Optional) Claude CLI for C7 agent evaluation features
 - (Optional) `ANTHROPIC_API_KEY` for C4 LLM-based documentation analysis

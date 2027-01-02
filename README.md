@@ -123,7 +123,7 @@ For AI agents and detailed implementation guidance, see [CLAUDE.md](CLAUDE.md) a
 
 ### Required
 
-- **[Go](https://go.dev/doc/install) 1.25+** - The programming language runtime
+- **[Go](https://go.dev/doc/install) 1.21+** - The programming language runtime. ARS needs the newest version, and Go downloads it by itself
 
   <details>
   <summary>📦 Install Go</summary>
@@ -136,8 +136,8 @@ For AI agents and detailed implementation guidance, see [CLAUDE.md](CLAUDE.md) a
 
   **Linux:**
   ```bash
-  wget https://go.dev/dl/go1.22.5.linux-amd64.tar.gz
-  sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.22.5.linux-amd64.tar.gz
+  wget https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+  sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
   export PATH=$PATH:/usr/local/go/bin
   ```
 

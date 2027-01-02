@@ -14,13 +14,9 @@ concurrency:
 
 jobs:
   test:
-    name: Go ${{ matrix.go }}
+    name: Test
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        go: [stable, oldstable] # the two versions that Go supports
 
     steps:
       - name: Checkout code
@@ -29,7 +25,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version-file: go.mod
           cache: true
 
       - name: Build

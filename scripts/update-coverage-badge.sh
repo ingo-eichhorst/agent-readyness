@@ -10,7 +10,7 @@ echo ""
 go test ./... -coverprofile=cover.out > /dev/null 2>&1
 
 # Get total coverage percentage
-COVERAGE=$(go tool cover -func=cover.out | grep total | awk '{print $3}' | sed 's/%//')
+COVERAGE=$("$(dirname "$0")/badges.sh" coverage cover.out)
 
 echo "✅ Total Coverage: ${COVERAGE}%"
 echo ""
@@ -38,7 +38,7 @@ echo "   Recommended color: $COLOR"
 echo ""
 echo "📋 Coverage by package:"
 echo ""
-go tool cover -func=cover.out | grep -v "total:" | awk '{printf "   %-50s %s\n", $1":"$2, $3}'
+go tool cover -func=cover.out | awk '$1 != "total:" {printf "   %-50s %s\n", $1":"$2, $3}'
 echo ""
 echo "🌐 Generate HTML report:"
 echo "   go tool cover -html=cover.out -o coverage.html"

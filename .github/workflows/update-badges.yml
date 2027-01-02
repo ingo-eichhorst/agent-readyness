@@ -7,7 +7,14 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'scripts/badges.sh'
+      - '.github/workflows/update-badges.yml'
   workflow_dispatch:
+
+# After several merges in a row, only the last one has to finish.
+concurrency:
+  group: update-badges-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   update-badges:
@@ -17,73 +24,42 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0 # C5 reads the git history
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: '1.25'
           cache: true
 
-      - name: Run tests with coverage
+      - name: Run tests and ARS
         run: |
-          go test ./... -coverprofile=cover.out
-          COVERAGE=$(go tool cover -func=cover.out | grep total | awk '{print $3}')
-          echo "COVERAGE_PCT=$COVERAGE" >> $GITHUB_ENV
-          echo "Coverage: $COVERAGE"
+          ./scripts/badges.sh measure > badges.txt
+          cat badges.txt
 
-      - name: Run ARS scan with badge output
-        run: |
-          go run ./cmd/ars scan . --badge --output-html report.html --no-llm > ars-output.txt 2>&1 || {
-            cat ars-output.txt
-            exit 1
-          }
-          cat ars-output.txt
-
-      - name: Extract badge markdown
-        run: |
-          # Extract ARS badge from output
-          ARS_BADGE=$(grep -A2 "Badge" ars-output.txt | grep "img.shields.io/badge/ARS" | head -1 || echo "")
-          echo "ARS_BADGE=$ARS_BADGE" >> $GITHUB_ENV
-          echo "ARS Badge: $ARS_BADGE"
-
-      - name: Update README badges
-        run: |
-          # Determine coverage color
-          COV_NUM=$(echo $COVERAGE_PCT | sed 's/%//')
-          if (( $(echo "$COV_NUM >= 80" | bc -l) )); then
-            COV_COLOR="brightgreen"
-          elif (( $(echo "$COV_NUM >= 60" | bc -l) )); then
-            COV_COLOR="green"
-          elif (( $(echo "$COV_NUM >= 40" | bc -l) )); then
-            COV_COLOR="yellow"
-          else
-            COV_COLOR="red"
-          fi
-
-          # Update coverage badge (line 9)
-          sed -i "s|coverage-[0-9.]*%25-[a-z]*|coverage-${COVERAGE_PCT}25-${COV_COLOR}|g" README.md
-
-          # Update ARS badge if extracted successfully
-          if [ ! -z "$ARS_BADGE" ]; then
-            # Extract the badge URL from the markdown using sed
-            ARS_URL=$(echo "$ARS_BADGE" | sed 's/.*(\(https:\/\/img\.shields\.io\/badge\/ARS[^)]*\)).*/\1/' || echo "")
-            if [ ! -z "$ARS_URL" ]; then
-              # Replace the ARS badge URL (line 12)
-              sed -i "s|https://img.shields.io/badge/ARS-[^)]*|${ARS_URL}|g" README.md
-            fi
-          fi
-
-      - name: Commit changes
+      # The branch can move on while the tests run. So the badges go into its newest README,
+      # and a push that comes too late is repeated.
+      - name: Update README
+        env:
+          BRANCH: ${{ github.ref_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add README.md
-          if git diff --staged --quiet; then
-            echo "No badge changes to commit"
-          else
-            git commit -m "chore: update badges [skip ci]"
-            git push
-          fi
+          for attempt in 1 2 3 4 5; do
+            git fetch origin "$BRANCH"
+            git reset --hard FETCH_HEAD
+            ./scripts/badges.sh write badges.txt
+            if git diff --quiet README.md; then
+              echo "No badge changes to commit"
+              exit 0
+            fi
+            git commit -m "chore: update badges [skip ci]" README.md
+            if git push origin "HEAD:refs/heads/$BRANCH"; then
+              exit 0
+            fi
+            sleep $((attempt * 2))
+          done
+          echo "::error::The push failed five times"
+          exit 1

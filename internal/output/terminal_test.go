@@ -773,7 +773,7 @@ func TestRenderC5_Unavailable(t *testing.T) {
 	renderC5(&buf, ar, false)
 	out := buf.String()
 
-	if !strings.Contains(out, "Not available (no .git directory)") {
+	if !strings.Contains(out, "Not available (no git history to score)") {
 		t.Errorf("output should indicate unavailable\nGot:\n%s", out)
 	}
 }

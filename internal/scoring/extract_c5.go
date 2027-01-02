@@ -60,7 +60,7 @@ var c5StalenessBreakpoints = []Breakpoint{
 }
 
 // c5StalenessFactor returns a multiplier (0.0–1.0) for the C5 category score
-// based on how many months have passed since the repo's last commit.
+// based on how many months have passed since the repo's last commit that changes more than lock files.
 func c5StalenessFactor(months float64) float64 {
 	return Interpolate(c5StalenessBreakpoints, months)
 }

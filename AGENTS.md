@@ -551,7 +551,7 @@ go run ./benchmark/report   # writes benchmark/report.html
 - Build tag `benchmark` keeps this out of `go test ./...`
 - Repos are shallow-cloned (`--depth=500`) for C5 temporal analysis
 - Every `commit` in `benchmark.yaml` is a tag or a full SHA, never a branch. A ref that cannot be fetched fails the run with the name of the repo
-- C5 looks at the history before the HEAD commit, but it measures staleness up to today, so the score of a repo sinks with time. The benchmark uses `reference_date` from `benchmark.yaml` in place of today. Changing that date changes the golden files
+- C5 looks at the history before the last commit that changes more than lock files, which is mostly HEAD, but it measures staleness up to today, so the score of a repo sinks with time. The benchmark uses `reference_date` from `benchmark.yaml` in place of today. Changing that date changes the golden files
 - C7 requires LLM and always scores -1 in the benchmark
 
 ---

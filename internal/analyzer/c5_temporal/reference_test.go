@@ -95,10 +95,18 @@ func TestReference_LastChange(t *testing.T) {
 			merge(map[string]int{"util.go": 1})(repo)
 			repo.commit(gitCommit{50, "bot", map[string]int{"go.sum": 1}})
 		}, 40},
-		{"merge of code, with a setting that hides it", func(repo testRepo) {
+		{"merge of a lock file, with a setting that hides it", func(repo testRepo) {
 			repo.git(0, "bot", "config", "log.diffMerges", "remerge")
-			merge(map[string]int{"util.go": 1})(repo)
-		}, 40},
+			merge(map[string]int{"go.sum": 1})(repo)
+		}, 20},
+		{"merge of a lock file from before the last change", func(repo testRepo) {
+			repo.git(30, "bot", "branch", "update")
+			repo.commit(gitCommit{35, "ada", map[string]int{"main.go": 1}})
+			repo.git(30, "bot", "checkout", "-q", "update")
+			repo.commit(gitCommit{30, "bot", map[string]int{"go.sum": 1}})
+			repo.git(40, "bot", "checkout", "-q", "main")
+			repo.git(40, "bot", "merge", "-q", "--no-ff", "-m", "merge", "update")
+		}, 35},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

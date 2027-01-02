@@ -159,7 +159,7 @@ repos:
     commit: "v4.67.1"
     size: medium
     expected_quality: medium
-    expected_score_range: [5, 7]
+    expected_score_range: [6, 8]
 
   - name: python-dateutil
     language: python

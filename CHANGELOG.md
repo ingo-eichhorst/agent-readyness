@@ -86,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A category with only perfect metrics scores 10, not 10.000000000000002
 - Names from the scanned repository can no longer clear the screen, move the cursor or start a line of their own. In the terminal output, and in warnings and errors, each character of a name or a quoted text that is not visible is shown as `�`: control characters, line breaks, direction marks, and spaces other than the normal one. Paths are not cut, and the JSON output still has the real names
   - A warning that quotes git or the go command is one line, with a space for each line break in the message
+- `duplication_rate` compares what is inside of Go statements. Scores of Go projects rise, in the benchmark by up to 0.7 points in C1 and 0.2 in the composite score. Python and TypeScript do not change (#77)
+  - Before, three `if` statements in a row counted as a copy of any other three, whatever they did. The same held for `for`, `range`, `switch` and any mix of them in the same order. Now bodies, `else` branches, cases, init statements and function literals have to be the same too
+  - As before, names of variables, functions and types do not matter, while names after a dot, operators and literals do
 
 ## [0.0.8] - 2026-03-12
 

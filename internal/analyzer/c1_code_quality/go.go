@@ -1,10 +1,10 @@
 package c1
 
 import (
+	"encoding/binary"
 	"fmt"
 	"go/ast"
 	"go/token"
-	"hash"
 	"hash/fnv"
 	"os"
 	"path/filepath"
@@ -443,7 +443,7 @@ func detectModulePath(pkgs []*parser.ParsedPackage) string {
 //
 // Algorithm approach:
 // - Sliding window over statement sequences within each block
-// - Structural hashing normalizes variable names to detect logic patterns
+// - Structural hashing ignores identifiers, except behind a dot, and compares everything else at any depth
 // - Groups sequences by hash to find matches across the codebase
 //
 // Thresholds:
@@ -464,12 +464,11 @@ func collectStatementSequences(pkgs []*parser.ParsedPackage) ([]dupSeq, int) {
 	for _, pkg := range pkgs {
 		for _, f := range pkg.Syntax {
 			totalLines += pkg.Fset.Position(f.End()).Line
+			hashes := hashFileStatements(f)
 			ast.Inspect(f, func(n ast.Node) bool {
-				block, ok := n.(*ast.BlockStmt)
-				if !ok {
-					return true
+				if block, ok := n.(*ast.BlockStmt); ok {
+					sequences = collectBlockWindows(pkg.Fset, block.List, hashes, sequences)
 				}
-				sequences = collectBlockWindows(pkg, block, sequences)
 				return true
 			})
 		}
@@ -477,124 +476,32 @@ func collectStatementSequences(pkgs []*parser.ParsedPackage) ([]dupSeq, int) {
 	return sequences, totalLines
 }
 
-// collectBlockWindows generates sliding-window statement hashes for a single block.
-func collectBlockWindows(pkg *parser.ParsedPackage, block *ast.BlockStmt, sequences []dupSeq) []dupSeq {
-	for i := 0; i <= len(block.List)-dupMinStatements; i++ {
-		maxWin := len(block.List) - i
-		if maxWin > dupMaxWindowSize {
-			maxWin = dupMaxWindowSize
-		}
-		for windowSize := dupMinStatements; windowSize <= maxWin; windowSize++ {
-			stmts := block.List[i : i+windowSize]
-			start := pkg.Fset.Position(stmts[0].Pos())
-			end := pkg.Fset.Position(stmts[len(stmts)-1].End())
-			if end.Line-start.Line+1 < dupMinLines {
+// collectBlockWindows generates the sliding windows over the statements of a single block.
+// The hash of a window is the hash of the hashes of its statements, so a window that is
+// one statement longer only adds that one.
+func collectBlockWindows(fset *token.FileSet, stmts []ast.Stmt, hashes map[ast.Stmt]uint64, sequences []dupSeq) []dupSeq {
+	window := fnv.New64a()
+	var stmtHash [8]byte
+	for i := 0; i <= len(stmts)-dupMinStatements; i++ {
+		start := fset.Position(stmts[i].Pos())
+		window.Reset()
+		for j := i; j < min(i+dupMaxWindowSize, len(stmts)); j++ {
+			binary.BigEndian.PutUint64(stmtHash[:], hashes[stmts[j]])
+			window.Write(stmtHash[:])
+			if j-i+1 < dupMinStatements {
+				continue
+			}
+			endLine := fset.Position(stmts[j].End()).Line
+			if endLine-start.Line+1 < dupMinLines {
 				continue
 			}
 			sequences = append(sequences, dupSeq{
-				hash:      hashStatements(pkg.Fset, stmts),
+				hash:      window.Sum64(),
 				file:      start.Filename,
 				startLine: start.Line,
-				endLine:   end.Line,
+				endLine:   endLine,
 			})
 		}
 	}
 	return sequences
-}
-
-// hashStatements computes an FNV hash of a sequence of AST statements
-// based on their normalized string representation.
-//
-// Normalization approach:
-// - Statement types and operators are preserved (if, for, switch, assign, etc.)
-// - Identifier names are abstracted to "id" via hashNode to match structurally similar code
-// - Literal values are included to distinguish different constant usage patterns
-//
-// This allows detection of copy-pasted logic with renamed variables while
-// avoiding false positives from semantically different code.
-func hashStatements(fset *token.FileSet, stmts []ast.Stmt) uint64 {
-	h := fnv.New64a()
-	for _, stmt := range stmts {
-		// Hash the node type and structure, ignoring identifiers' specific names
-		// but preserving structure. We use a simplified approach: hash the
-		// statement type and relative position offsets.
-		hashNode(h, fset, stmt)
-	}
-	return h.Sum64()
-}
-
-// hashNode recursively hashes an AST node using structural fingerprinting.
-// Identifiers are normalized to "id" to ignore variable naming, preserving
-// only the code structure. This enables detection of duplicated patterns
-// regardless of local variable names.
-func hashNode(h hash.Hash64, fset *token.FileSet, node ast.Node) {
-	if node == nil {
-		h.Write([]byte("nil"))
-		return
-	}
-
-	switch n := node.(type) {
-	case *ast.AssignStmt:
-		fmt.Fprintf(h, "assign:%d:%d", len(n.Lhs), n.Tok)
-		for _, expr := range n.Rhs {
-			hashExpr(h, expr)
-		}
-	case *ast.ExprStmt:
-		h.Write([]byte("expr:"))
-		hashExpr(h, n.X)
-	case *ast.ReturnStmt:
-		fmt.Fprintf(h, "return:%d", len(n.Results))
-	case *ast.IfStmt:
-		h.Write([]byte("if"))
-	case *ast.ForStmt:
-		h.Write([]byte("for"))
-	case *ast.RangeStmt:
-		h.Write([]byte("range"))
-	case *ast.SwitchStmt:
-		h.Write([]byte("switch"))
-	case *ast.DeclStmt:
-		h.Write([]byte("decl"))
-		if gd, ok := n.Decl.(*ast.GenDecl); ok {
-			fmt.Fprintf(h, ":%d", gd.Tok)
-		}
-	default:
-		fmt.Fprintf(h, "other:%T", n)
-	}
-}
-
-// hashExpr writes a structural representation of an expression to the hasher.
-func hashExpr(h hash.Hash64, expr ast.Expr) {
-	if expr == nil {
-		h.Write([]byte("nil"))
-		return
-	}
-
-	switch e := expr.(type) {
-	case *ast.CallExpr:
-		h.Write([]byte("call:"))
-		hashExpr(h, e.Fun)
-		fmt.Fprintf(h, ":%d", len(e.Args))
-		for _, arg := range e.Args {
-			hashExpr(h, arg)
-		}
-	case *ast.SelectorExpr:
-		h.Write([]byte("sel:"))
-		hashExpr(h, e.X)
-		h.Write([]byte("." + e.Sel.Name))
-	case *ast.Ident:
-		// Hash identifier usage pattern but not the specific name
-		// to detect structurally similar code with different variable names
-		h.Write([]byte("id"))
-	case *ast.BasicLit:
-		fmt.Fprintf(h, "lit:%s:%s", e.Kind, e.Value)
-	case *ast.BinaryExpr:
-		fmt.Fprintf(h, "bin:%s:", e.Op)
-		hashExpr(h, e.X)
-		hashExpr(h, e.Y)
-	case *ast.UnaryExpr:
-		fmt.Fprintf(h, "unary:%s:", e.Op)
-		hashExpr(h, e.X)
-	default:
-		fmt.Fprintf(h, "expr:%T", e)
-	}
 }

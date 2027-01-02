@@ -1,0 +1,40 @@
+name: Tests
+
+# For every pull request, so that a failure shows up before the merge. There is no filter on
+# paths: a check that is required for a merge has to run, or the pull request waits forever.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: |
+          go vet ./...
+          go vet -tags benchmark ./benchmark
+
+      - name: Test
+        run: go test -race ./...

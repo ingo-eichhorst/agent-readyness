@@ -298,7 +298,7 @@ func TestAnalyzeStaticDocs_GitRootFallback(t *testing.T) {
 	}
 }
 
-func TestAnalyzeStaticDocs_ScanDirTakesPrecedence(t *testing.T) {
+func TestAnalyzeStaticDocs_LongerScanDirReadme(t *testing.T) {
 	parent := t.TempDir()
 	if err := os.Mkdir(filepath.Join(parent, ".git"), 0755); err != nil {
 		t.Fatal(err)
@@ -320,7 +320,7 @@ func TestAnalyzeStaticDocs_ScanDirTakesPrecedence(t *testing.T) {
 
 	wantWords := countWords(subReadme)
 	if metrics.ReadmeWordCount != wantWords {
-		t.Errorf("ReadmeWordCount = %d, want %d (scan-dir README must win over git-root README)", metrics.ReadmeWordCount, wantWords)
+		t.Errorf("ReadmeWordCount = %d, want %d (the longer README must win)", metrics.ReadmeWordCount, wantWords)
 	}
 }
 

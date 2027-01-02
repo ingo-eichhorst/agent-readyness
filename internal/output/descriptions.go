@@ -564,7 +564,7 @@ var metricDescriptions = map[string]metricDescription{
 		Brief:     "README length in words. README organization and maintenance correlate with project success (Prana et al., 2019).",
 		Threshold: defaultExpandThreshold,
 		Detailed: `<h4>Definition</h4>
-<p>The word count of the project's README file. Measures documentation completeness for the primary entry point that developers (and agents) encounter when exploring a project.</p>
+<p>The word count of the project's README file. Measures documentation completeness for the primary entry point that developers (and agents) encounter when exploring a project. ARS looks in the root, .github/ and docs/. If there are several READMEs, the longest counts.</p>
 
 <h4>Why It Matters for AI Agents</h4>
 <p>The README is the first documentation agents read when given a task. A comprehensive README helps agents understand project purpose, architecture, conventions, and how to contribute. Without this context, agents make incorrect assumptions about project structure and practices.</p>

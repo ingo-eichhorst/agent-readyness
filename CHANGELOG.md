@@ -56,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lock files no longer count in the five metrics of C5, because a tool writes them. Scores can move in both directions (#77)
   - Left out in any folder, by exact name: `go.sum`, `go.work.sum`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `deno.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pdm.lock`, `Cargo.lock`, `composer.lock` and `Gemfile.lock`. Files that people edit, such as `go.mod` or `package.json`, still count
   - A commit that changes only lock files does not count for the churn rate. It stays in "Total commits", and the staleness of a repository still counts from its last commit, whatever that changes
+- C4 finds the README, the changelog and the contribution guide under all usual names. Before, it missed files such as `README.rst`, `CHANGES.rst`, `NEWS` and `CONTRIBUTING.rst`, and looked for code examples only in `README.md`. C4 rises for projects that use them (#77)
+  - Upper and lower case do not matter. The endings are `.md`, `.markdown`, `.rst`, `.adoc`, `.txt` and none, the folders are the root, `.github/` and `docs/`. A changelog can also be called `CHANGES`, `HISTORY`, `NEWS` or `RELEASES`
+  - If there are several READMEs, the longest counts. That includes the README of the repository if you scan one of its folders: before, a short README in the folder hid it. Translations such as `README.ru.md` are not read
+  - Code examples count in reStructuredText (literal blocks, `code-block`, `code` and doctest lines) and in AsciiDoc (`[source]` blocks) too
+  - In `.rst` and `.adoc`, markup does not count as words. Markdown is counted as before
+  - Only regular files count, and only the first 1 MiB of each. A folder called `CHANGELOG`, an absolute symlink and a symlink that leads out of the folder no longer count. A symlink to a pipe no longer blocks the scan
 - C2 no longer rates type safety too low in these cases, so most scores that change rise (#77)
   - TypeScript: strict mode is found in a `tsconfig.json` with comments or trailing commas, as `tsc --init` and Vite write it, and in a file that it `extends`. Packages such as `@tsconfig/strictest` are still not looked up
   - TypeScript: a config with `strict` and `"strictNullChecks": false` no longer counts as null-safe. Here the score drops

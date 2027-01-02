@@ -22,9 +22,10 @@ const (
 // Output of the fake git. The commits lie in the time window of a scan today.
 var (
 	commitTime = time.Now().Add(-24 * time.Hour).Unix()
-	headDate   = fmt.Sprintf("echo %d", commitTime)
-	closed     = commitHeader("a") + "3\t1\tmain.go\n2\t0\tutil.go\n\n"
-	open       = commitHeader("b") + "5\t5\tmain.go\n7\t0\tsrc/hal" // stops inside src/half.go
+	headDate   = fmt.Sprintf("printf '%s %d %s\\n\\nM\\tmain.go\\n'",
+		strings.Repeat("a", gitSHAMinLength), commitTime, strings.Repeat("e", gitSHAMinLength))
+	closed = commitHeader("a") + "3\t1\tmain.go\n2\t0\tutil.go\n\n"
+	open   = commitHeader("b") + "5\t5\tmain.go\n7\t0\tsrc/hal" // stops inside src/half.go
 )
 
 // commitHeader returns the line that starts a commit. Its hash repeats the digit.
@@ -44,8 +45,8 @@ func patientAnalyzer() *C5Analyzer {
 }
 
 // fakeGit puts a git in front of the real one. It runs the shell commands in head when
-// it is asked for the date of HEAD. Asked for the history, it prints output and then
-// runs the commands in after. The returned directory looks like a repository.
+// it is asked for the commit to count from (see referenceCommand). Asked for the history, it
+// prints output and then runs the commands in after. The returned directory looks like a repository.
 func fakeGit(t *testing.T, head, output, after string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -55,7 +56,7 @@ func fakeGit(t *testing.T, head, output, after string) string {
 	if err := os.WriteFile(filepath.Join(bin, "history"), []byte(output), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$2\" = -1 ]; then\n%s\nexit\nfi\ncat '%s/history'\n%s\n", head, bin, after)
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = -c ]; then\n%s\nexit\nfi\ncat '%s/history'\n%s\n", head, bin, after)
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +212,9 @@ func TestC5Analyzer_HeadDateFallback(t *testing.T) {
 	}{
 		{"too slow", stopHere, 50 * time.Millisecond, "was not read within 0.05 seconds"},
 		{"git fails", failHere, generousLimit, "could not be read (exit status 128: fatal: unable to read 1234)"},
-		{"no date", "echo soon", generousLimit, `could not be read (strconv.ParseInt: parsing "soon"`},
+		{"no date", strings.Replace(headDate, fmt.Sprint(commitTime), "soon", 1), generousLimit,
+			`could not be read (strconv.ParseInt: parsing "soon"`},
+		{"no commit", "echo soon", generousLimit, "could not be read (git log shows no commit)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

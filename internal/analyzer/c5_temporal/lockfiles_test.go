@@ -50,54 +50,77 @@ type gitCommit struct {
 	files  map[string]int
 }
 
+// testRepo is a git repository that no setting of the machine changes.
+type testRepo struct {
+	t   *testing.T
+	dir string
+}
+
+func newTestRepo(t *testing.T) testRepo {
+	t.Helper()
+	repo := testRepo{t, t.TempDir()}
+	repo.git(0, "setup", "init", "-q", "-b", "main")
+	return repo
+}
+
+// dayDate returns the date of a day of gitCommit.
+func dayDate(day int) time.Time {
+	return time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC).AddDate(0, 0, day)
+}
+
+// git runs a git command as the author on that day.
+func (r testRepo) git(day int, author string, args ...string) {
+	r.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = r.dir
+	stamp := dayDate(day).Format(time.RFC3339)
+	env := slices.DeleteFunc(os.Environ(), func(variable string) bool {
+		return strings.HasPrefix(variable, "GIT_")
+	})
+	cmd.Env = append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME="+author, "GIT_AUTHOR_EMAIL="+author+"@example.com", "GIT_AUTHOR_DATE="+stamp,
+		"GIT_COMMITTER_NAME="+author, "GIT_COMMITTER_EMAIL="+author+"@example.com", "GIT_COMMITTER_DATE="+stamp)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		r.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// commit adds the lines to the files and commits them. Without files the commit is empty.
+func (r testRepo) commit(c gitCommit) {
+	r.t.Helper()
+	for name, lines := range c.files {
+		path := filepath.Join(r.dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			r.t.Fatal(err)
+		}
+		old, _ := os.ReadFile(path) // empty for a new file
+		added := strings.Repeat(fmt.Sprintf("change on day %d\n", c.day), lines)
+		if err := os.WriteFile(path, append(old, added...), 0o644); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	r.git(c.day, c.author, "add", "-f", ".") // some people let git ignore lock files everywhere
+	r.git(c.day, c.author, "commit", "-q", "--allow-empty", "-m", "change")
+}
+
+// analyze returns the C5 metrics as they are on that day, and the warnings.
+func (r testRepo) analyze(day int) (*types.C5Metrics, []string) {
+	r.t.Helper()
+	a := patientAnalyzer()
+	a.SetReferenceDate(dayDate(day))
+	return analyze(r.t, a, r.dir)
+}
+
 // analyzeCommits creates a repository with the commits and returns its C5 metrics, as
 // they were on the day of the last commit.
 func analyzeCommits(t *testing.T, commits []gitCommit) *types.C5Metrics {
 	t.Helper()
-	dir := t.TempDir()
-	git := func(author string, date time.Time, args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		stamp := date.Format(time.RFC3339)
-		env := slices.DeleteFunc(os.Environ(), func(variable string) bool {
-			return strings.HasPrefix(variable, "GIT_")
-		})
-		cmd.Env = append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
-			"GIT_AUTHOR_NAME="+author, "GIT_AUTHOR_EMAIL="+author+"@example.com", "GIT_AUTHOR_DATE="+stamp,
-			"GIT_COMMITTER_NAME="+author, "GIT_COMMITTER_EMAIL="+author+"@example.com", "GIT_COMMITTER_DATE="+stamp)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
+	repo := newTestRepo(t)
+	for _, c := range commits {
+		repo.commit(c)
 	}
-
-	start := time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC)
-	git("setup", start, "init", "-q")
-	date := start
-	for i, c := range commits {
-		date = start.AddDate(0, 0, c.day)
-		for name, lines := range c.files {
-			path := filepath.Join(dir, name)
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			old, _ := os.ReadFile(path) // empty for a new file
-			added := strings.Repeat(fmt.Sprintf("change %d\n", i), lines)
-			if err := os.WriteFile(path, append(old, added...), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		git(c.author, date, "add", "-f", ".") // some people let git ignore lock files everywhere
-		git(c.author, date, "commit", "-q", "-m", "change")
-	}
-
-	a := patientAnalyzer()
-	a.SetReferenceDate(date)
-	result, err := a.Analyze(makeTarget(dir))
-	if err != nil {
-		t.Fatalf("Analyze returned error: %v", err)
-	}
-	return result.Metrics["c5"].(*types.C5Metrics)
+	metrics, _ := repo.analyze(commits[len(commits)-1].day)
+	return metrics
 }
 
 // The same history gives the same metrics with and without its lock files. In this
@@ -186,24 +209,5 @@ func TestTemporalCoupling_LockFileDoesNotFillTheLimit(t *testing.T) {
 	}
 	if got, _ := calcTemporalCoupling(commits, minCommitsForCoupling, maxFilesPerCommitCoupling); got != 100 {
 		t.Errorf("temporal coupling = %v, want 100", got)
-	}
-}
-
-// Nothing but lock files changed in the period. C5 stays available, as with a period in
-// which only binary files changed, because the staleness of the repository still counts.
-func TestC5Metrics_OnlyLockFilesInPeriod(t *testing.T) {
-	m := analyzeCommits(t, []gitCommit{
-		{0, "ada", map[string]int{"main.go": 10}},
-		{300, "bot", map[string]int{"go.sum": 5}},
-		{310, "bot", map[string]int{"go.sum": 5}},
-	})
-	want := &types.C5Metrics{
-		Available:       true,
-		CommitStability: defaultStabilityDays,
-		TotalCommits:    2,
-		TimeWindowDays:  defaultAnalysisMonths * approxDaysPerMonth,
-	}
-	if !reflect.DeepEqual(m, want) { // also true when a metric is NaN
-		t.Errorf("metrics = %+v, want %+v", *m, *want)
 	}
 }

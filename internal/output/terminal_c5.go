@@ -37,7 +37,7 @@ func renderC5(w io.Writer, ar *types.AnalysisResult, verbose bool) {
 	renderC5Header(w, bold)
 
 	if !m.Available {
-		fmt.Fprintln(w, "  Not available (no .git directory)")
+		fmt.Fprintln(w, "  Not available (no git history to score)")
 		return
 	}
 

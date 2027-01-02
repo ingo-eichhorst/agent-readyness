@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -108,12 +109,23 @@ func TestBenchmarkReposPinsWithLeftoverCheckout(t *testing.T) {
 // A checkout at the pinned commit is kept: the second call has no remote to ask.
 func TestBenchmarkReposKeepsPinnedCheckout(t *testing.T) {
 	origin, sha := newOrigin(t)
-	dir := filepath.Join(t.TempDir(), "some-repo")
-	if err := ensureRepo(dir, origin, sha); err != nil {
+	if _, err := runGit(origin, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "tag.gpgsign=false",
+		"tag", "-a", "-m", "second", "v2.0.0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureRepo(dir, filepath.Join(t.TempDir(), "gone"), sha); err != nil {
-		t.Errorf("ensureRepo fetched again: %v", err)
+	for name, commit := range map[string]string{"full SHA": sha, "lightweight tag": "v1.0.0", "annotated tag": "v2.0.0"} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "some-repo")
+			if err := ensureRepo(dir, origin, commit); err != nil {
+				t.Fatal(err)
+			}
+			if got := headOf(t, dir); got != sha {
+				t.Errorf("HEAD = %s, want %s", got, sha)
+			}
+			if err := ensureRepo(dir, filepath.Join(t.TempDir(), "gone"), commit); err != nil {
+				t.Errorf("ensureRepo fetched again: %v", err)
+			}
+		})
 	}
 }
 
@@ -166,5 +178,34 @@ func TestBenchmarkReposReferenceDate(t *testing.T) {
 	// later than the first, so its score is a tiny bit lower.
 	if stale > fresh/2 {
 		t.Errorf("C5 = %.2f in 2020 and %.2f in 2030, want less than half", fresh, stale)
+	}
+}
+
+// A Go repo without a go.mod loads from any folder, with the same scores.
+func TestBenchmarkReposWithoutGoMod(t *testing.T) {
+	repo := BenchmarkRepo{Name: "some-repo", Language: "go"}
+	var scores []*GoldenFile
+	for _, folder := range []string{".", filepath.Join("a", "b", "c")} {
+		reposDir := filepath.Join(t.TempDir(), folder)
+		sub := filepath.Join(reposDir, "go", "some-repo", "sub")
+		if err := os.MkdirAll(sub, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for file, code := range map[string]string{
+			filepath.Join(sub, "..", "a.go"): "package some\n\nfunc One() int { return 1 }\n",
+			filepath.Join(sub, "b.go"):       "package sub\n\nfunc Two() int { return 2 }\n",
+		} {
+			if err := os.WriteFile(file, []byte(code), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		scored, err := scanCheckout(repo, reposDir, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		scores = append(scores, scored)
+	}
+	if !reflect.DeepEqual(scores[0], scores[1]) {
+		t.Errorf("scores differ by folder: %+v and %+v", scores[0], scores[1])
 	}
 }
